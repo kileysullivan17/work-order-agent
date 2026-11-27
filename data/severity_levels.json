@@ -1,0 +1,31 @@
+{
+  "status": "draft",
+  "note": "Draft wording. It becomes final when Kiley changes the status to approved.",
+  "levels": [
+    {
+      "severity_level": 1,
+      "name": "Cosmetic",
+      "wording": "Appearance only. The part still does what it is there to do."
+    },
+    {
+      "severity_level": 2,
+      "name": "Minor",
+      "wording": "A surface defect that is not expected to grow quickly."
+    },
+    {
+      "severity_level": 3,
+      "name": "Moderate",
+      "wording": "A defect that will grow if it is left, and will cost more to repair later."
+    },
+    {
+      "severity_level": 4,
+      "name": "Serious",
+      "wording": "A structural or protective part is affected. The turbine can keep running only if the owner's operating guidance allows it."
+    },
+    {
+      "severity_level": 5,
+      "name": "Critical",
+      "wording": "The turbine should stop until the repair is done."
+    }
+  ]
+}

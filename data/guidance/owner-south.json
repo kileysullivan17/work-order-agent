@@ -1,0 +1,36 @@
+{
+  "id": "owner-south",
+  "name": "South Owner (invented)",
+  "guidance": [
+    {
+      "severity_level": 1,
+      "stop_turbine": false,
+      "repair_within_days": 365,
+      "wording": "Keep running. Repair within 365 days."
+    },
+    {
+      "severity_level": 2,
+      "stop_turbine": false,
+      "repair_within_days": 180,
+      "wording": "Keep running. Repair within 180 days."
+    },
+    {
+      "severity_level": 3,
+      "stop_turbine": false,
+      "repair_within_days": 90,
+      "wording": "Keep running. Repair within 90 days."
+    },
+    {
+      "severity_level": 4,
+      "stop_turbine": true,
+      "repair_within_days": 30,
+      "wording": "Stop the turbine. Repair within 30 days."
+    },
+    {
+      "severity_level": 5,
+      "stop_turbine": true,
+      "repair_within_days": 7,
+      "wording": "Stop the turbine. Repair within 7 days."
+    }
+  ]
+}

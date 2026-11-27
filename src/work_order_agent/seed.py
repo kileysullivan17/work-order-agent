@@ -7,6 +7,7 @@ ID. Workspaces are not touched.
 """
 
 import csv
+import json
 from datetime import date
 from pathlib import Path
 
@@ -58,13 +59,33 @@ def seed_campaign(session: Session, findings: list[dict]) -> None:
         session.merge(CampaignFinding(**finding))
 
 
+def read_owners(data: Path) -> list[dict]:
+    """The owners and their operating guidance, one file for each owner in data/guidance/."""
+    return [json.loads(path.read_text()) for path in sorted((data / "guidance").glob("*.json"))]
+
+
+def read_campaign(data: Path) -> list[dict]:
+    """The findings of data/campaign.json, each dated with the campaign's one date."""
+    campaign = json.loads((data / "campaign.json").read_text())
+    found_on = date.fromisoformat(campaign["inspected_on"])
+    return [finding | {"found_on": found_on} for finding in campaign["findings"]]
+
+
 def main() -> None:
     url = get_settings().database_url
     if not url:
         raise SystemExit("DATABASE_URL is not set; put it in .env")
     with make_sessions(url)() as session, session.begin():
-        n = seed_turbines(session, DATA / "turbines.csv")
-    print(f"Seeded {n} turbines. Owners, operating guidance and the campaign arrive in Task 4.")
+        turbines = seed_turbines(session, DATA / "turbines.csv")
+        owners = read_owners(DATA)
+        for owner in owners:
+            seed_owner(session, owner)
+        findings = read_campaign(DATA)
+        seed_campaign(session, findings)
+    print(
+        f"Seeded {turbines} turbines, {len(owners)} owners with their operating guidance, "
+        f"and {len(findings)} inspection findings."
+    )
 
 
 if __name__ == "__main__":

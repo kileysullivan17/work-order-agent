@@ -1,0 +1,36 @@
+{
+  "id": "owner-north",
+  "name": "North Owner (invented)",
+  "guidance": [
+    {
+      "severity_level": 1,
+      "stop_turbine": false,
+      "repair_within_days": null,
+      "wording": "No repair-by date. Look again at the next inspection campaign."
+    },
+    {
+      "severity_level": 2,
+      "stop_turbine": false,
+      "repair_within_days": 365,
+      "wording": "Keep running. Repair within 365 days."
+    },
+    {
+      "severity_level": 3,
+      "stop_turbine": false,
+      "repair_within_days": 180,
+      "wording": "Keep running. Repair within 180 days."
+    },
+    {
+      "severity_level": 4,
+      "stop_turbine": false,
+      "repair_within_days": 60,
+      "wording": "Keep running. Repair within 60 days."
+    },
+    {
+      "severity_level": 5,
+      "stop_turbine": true,
+      "repair_within_days": 14,
+      "wording": "Stop the turbine. Repair within 14 days."
+    }
+  ]
+}
