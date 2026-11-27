@@ -1,0 +1,9 @@
+# Source of `turbines.csv`
+
+Clerc, A., & Lingkan, E. (2026). Hill of Towie wind farm open dataset (Version 2.1.0). Zenodo. https://doi.org/10.5281/zenodo.22662930. Released by RES on behalf of TRIG, CC BY 4.0. Derived figures computed by Kiley Sullivan.
+
+## Method
+
+The table is built by `scripts/lost_production.py` from the dataset's ten-minute records, keeping only normal operation: records where the turbine ran for at least 590 of the 600 seconds. Each turbine's expected output is its own power curve from the baseline period, 2020-01-01 to 2020-12-31: mean power in 0.5 m/s wind-speed bins, using only bins with at least 10 records. Lost production is expected minus actual output, summed over the turbine's normal-operation records in the assessed period, 2021-01-01 to 2021-09-22, so downtime is not counted and a turbine that beat its baseline has a negative figure. Both periods end before the first of the dataset's documented upgrade works began on 2021-09-23, so every turbine is in the same configuration throughout, and the baseline is a full year so each curve covers every season. `farm_curve_lost_pct` repeats the calculation against one curve built from all 21 turbines as a cross-check only, because it reads differences between the turbines' own wind sensors as lost production.
+
+The raw dataset files are not in this repository.
