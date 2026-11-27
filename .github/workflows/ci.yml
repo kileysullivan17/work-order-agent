@@ -1,5 +1,6 @@
 # Runs on every push to main and every pull request.
-#   test:      lint, formatting and the test suite.
+#   test:      lint, formatting and the test suite, with a Postgres for the
+#              maintenance API tests.
 #   container: builds the image, starts it with no settings, and checks that
 #              it answers /health. No API key or database is needed.
 
@@ -18,6 +19,21 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # A throwaway database inside this job; not a secret.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -26,7 +42,12 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest -q
+      - name: Test
+        run: |
+          set -o pipefail
+          uv run pytest -q -rs | tee pytest.out
+          # The maintenance API tests must have run here, not been skipped.
+          ! grep -q "TEST_DATABASE_URL is not set" pytest.out
 
   container:
     runs-on: ubuntu-latest

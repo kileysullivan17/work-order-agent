@@ -1,0 +1,88 @@
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, HTTPException, Response
+from sqlalchemy import select
+
+from ..models import Owner
+from ..settings import get_settings
+from ..workspaces import (
+    COOKIE,
+    COOKIE_MAX_AGE,
+    create_workspace,
+    find_workspace,
+    remove_idle_workspaces,
+)
+from .deps import NO_WORKSPACE, CurrentWorkspace, DbSession
+from .schemas import OwnerChoice, WorkspaceOut
+
+router = APIRouter(prefix="/workspace", tags=["workspace"])
+
+
+def describe(session, workspace) -> WorkspaceOut:
+    owners = session.scalars(select(Owner).order_by(Owner.id)).all()
+    return WorkspaceOut(owner_id=workspace.owner_id, owners=owners)
+
+
+@router.post(
+    "",
+    summary="Start a workspace",
+    responses={
+        200: {"description": "The caller already has a workspace; it is kept."},
+        201: {"description": "A new workspace, with its cookie set."},
+        503: {"description": "The service has no database configured."},
+    },
+)
+def start_workspace(
+    response: Response,
+    session: DbSession,
+    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
+) -> WorkspaceOut:
+    """Give the caller a private workspace: their own copy of the inspection campaign,
+    found by a cookie. There is no sign-in.
+
+    A caller who already has one keeps it. A workspace not used for seven days is
+    deleted with everything in it.
+    """
+    now = datetime.now(UTC)
+    workspace = find_workspace(session, token, now)
+    if workspace is None:
+        remove_idle_workspaces(session, now)
+        workspace, token = create_workspace(session, now)
+        response.status_code = 201
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=COOKIE_MAX_AGE,
+        httponly=True,
+        secure=get_settings().cookie_secure,
+        samesite="lax",
+    )
+    return describe(session, workspace)
+
+
+@router.get("", summary="Read the workspace", responses=NO_WORKSPACE)
+def get_workspace(session: DbSession, workspace: CurrentWorkspace) -> WorkspaceOut:
+    """Which owner's operating guidance applies in this workspace, and the owners to
+    choose from.
+    """
+    return describe(session, workspace)
+
+
+@router.put(
+    "/owner",
+    summary="Choose the owner",
+    responses=NO_WORKSPACE | {422: {"description": "No such owner."}},
+)
+def choose_owner(
+    body: OwnerChoice, session: DbSession, workspace: CurrentWorkspace
+) -> WorkspaceOut:
+    """View the same inspection campaign under another owner's operating guidance.
+
+    Draft work orders belong to the owner they were made under, so switching shows that
+    owner's drafts and hides the other's.
+    """
+    if session.get(Owner, body.owner_id) is None:
+        raise HTTPException(422, "No such owner")
+    workspace.owner_id = body.owner_id
+    return describe(session, workspace)
