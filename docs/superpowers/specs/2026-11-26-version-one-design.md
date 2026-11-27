@@ -74,7 +74,7 @@ Per visitor, every row carrying `workspace_id`: `inspection_findings`, `draft_wo
 
 A workspace is created on first visit, identified by a random cookie, seeded with the campaign, and deleted after seven days idle. Every query filters on it, and a test proves one workspace cannot read or change another's rows.
 
-`approvals.actor` is always `planner`. The approve, edit and reject endpoints are not on the agent's client.
+There is no sign-in, so the planner is the visitor holding the workspace cookie, acting through the page. `approvals.actor` is always `planner`. The agent's client has no approve, edit or reject method.
 
 ### Campaign, severity wording and owners (PR 4)
 
@@ -100,7 +100,7 @@ LangGraph nodes, in order:
 6. `save_drafts`: through the client.
 7. `await_planner`: LangGraph interrupt. Each planner decision resumes the run; it ends when no draft is undecided.
 
-The model never sees or sets the score order. Explanations must cite the figures they rely on, which is what the grader checks.
+The model sees the scores as facts but never sets or changes them; the saved order always comes from code. Explanations must cite the figures they rely on, which is what the grader checks.
 
 One run per workspace per chosen owner. A daily cap on runs across all visitors is kept in the database; over the cap, the page serves the last stored example run and says so. Spend caps are also set at the provider, as in Ask the Spec.
 
@@ -129,7 +129,7 @@ Modeled on Ask the Spec's `container.yml` and `scripts/gcp-setup.sh`: build and 
 
 One difference, because Ask the Spec's gate hangs off its other host's deploy status and this project has only Cloud Run: the new revision is deployed with no traffic, the eval gate runs against that revision's own URL, and traffic moves only if the gate passes. A failed gate leaves the previous revision serving.
 
-The live check after deploy: health, the page, and that an approve request without a planner session is refused.
+The live check after deploy: health, the page, and that an approve request with no workspace cookie is refused.
 
 ## Order of work
 

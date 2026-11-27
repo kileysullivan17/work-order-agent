@@ -21,7 +21,8 @@
 - Secrets only in `.env` (gitignored) and Secret Manager.
 - Models are settings: `GROUPING_MODEL` default `claude-haiku-5-5`, `GRADER_MODEL` default `claude-sonnet-5-5`.
 - One pull request per numbered task below, branched from `main`. No model identifier or tool attribution beyond the configured commit trailer in commits.
-- The model never sets or changes the priority score. Only a planner request creates an approval.
+- The model sees priority scores as facts but never sets or changes them; the saved order always comes from code.
+- The planner is the visitor holding the workspace cookie, acting through the page. Only a planner request creates an approval; the agent's client has no approve method.
 
 ## Review Focus
 
@@ -123,7 +124,7 @@ def test_unknown_path_is_404_json():
   - `GET /turbines`, `GET /turbines/{id}`
   - `GET /inspection-findings`, `GET /inspection-findings/{id}`
   - `GET /draft-work-orders`, `POST /draft-work-orders`, `GET /draft-work-orders/{id}`
-  - `POST /draft-work-orders/{id}/approve` (optional edits), `POST /draft-work-orders/{id}/reject`: planner only
+  - `POST /draft-work-orders/{id}/approve` (optional edits), `POST /draft-work-orders/{id}/reject`: for the planner (the workspace cookie holder, through the page); refused with no workspace cookie, and absent from the agent's client
   - `GET /work-orders`
   - `GET /operating-guidance`, `PUT /workspace/owner`
 - Produces: `MaintenanceClient(http: httpx.AsyncClient)` with `list_turbines()`, `list_findings()`, `get_guidance()`, `create_draft_work_order(...)`, `list_draft_work_orders()`. It has no approve or reject method.
@@ -176,7 +177,7 @@ def test_unknown_path_is_404_json():
 ### Task 9: Cloud Run deploy
 
 - [ ] `scripts/gcp-setup.sh` and the deploy job, following Ask the Spec's: keyless sign-in limited to this repo's main branch, a deployer and a runtime service account, secrets `ANTHROPIC_API_KEY`, `DATABASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` in Secret Manager.
-- [ ] Deploy the revision with no traffic, run the eval gate against the revision URL, move traffic on pass. Then the live check: health, the page, and an approve request without a planner session is refused.
+- [ ] Deploy the revision with no traffic, run the eval gate against the revision URL, move traffic on pass. Then the live check: health, the page, and an approve request with no workspace cookie is refused.
 
 ---
 
