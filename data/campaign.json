@@ -1,0 +1,217 @@
+{
+  "id": "campaign-2021-09",
+  "inspected_on": "2021-09-27",
+  "note": "These inspection findings are invented for this project. They were not recorded on the real turbines and do not cause the measured lost production.",
+  "findings": [
+    {
+      "id": "F01",
+      "turbine_id": "T01",
+      "location": "blade A, front edge, outer third",
+      "severity_level": 2,
+      "description": "Light wear of the paint along the front edge over about 0.5 m. The layers beneath are not showing."
+    },
+    {
+      "id": "F02",
+      "turbine_id": "T01",
+      "location": "blade A, front edge, tip",
+      "severity_level": 3,
+      "description": "Paint worn through to the layers beneath over about 0.3 m near the tip."
+    },
+    {
+      "id": "F03",
+      "turbine_id": "T01",
+      "location": "tower, door frame",
+      "severity_level": 1,
+      "description": "Paint peeling on the lower door frame. No rust underneath."
+    },
+    {
+      "id": "F04",
+      "turbine_id": "T03",
+      "location": "blade B, rear edge, mid-span",
+      "severity_level": 4,
+      "description": "Open split along the glued seam of the rear edge, about 0.4 m long."
+    },
+    {
+      "id": "F05",
+      "turbine_id": "T03",
+      "location": "blade B, rear edge, mid-span",
+      "severity_level": 3,
+      "description": "Sealant missing from the seam over about 1 m, next to the open split."
+    },
+    {
+      "id": "F06",
+      "turbine_id": "T05",
+      "location": "blade C, root",
+      "severity_level": 5,
+      "description": "Split running around the root near the blade fasteners, about 0.6 m long, with a visible gap."
+    },
+    {
+      "id": "F07",
+      "turbine_id": "T08",
+      "location": "blade A, front edge, outer third",
+      "severity_level": 3,
+      "description": "Pitted wear over about 1.2 m. The layers beneath the paint show in patches."
+    },
+    {
+      "id": "F08",
+      "turbine_id": "T08",
+      "location": "blade B, front edge, outer third",
+      "severity_level": 3,
+      "description": "Pitted wear over about 0.9 m. The layers beneath the paint show in patches."
+    },
+    {
+      "id": "F09",
+      "turbine_id": "T08",
+      "location": "blade C, front edge, outer third",
+      "severity_level": 2,
+      "description": "Paint wear over about 0.8 m. The layers beneath are not showing."
+    },
+    {
+      "id": "F10",
+      "turbine_id": "T08",
+      "location": "nacelle, roof hatch",
+      "severity_level": 1,
+      "description": "Hatch seal perished at one corner. No water inside."
+    },
+    {
+      "id": "F11",
+      "turbine_id": "T11",
+      "location": "blade B, lightning receptor at the tip",
+      "severity_level": 4,
+      "description": "Receptor scorched and loose, with scorch marks on the shell around it."
+    },
+    {
+      "id": "F12",
+      "turbine_id": "T11",
+      "location": "blade B, shell, outer third",
+      "severity_level": 2,
+      "description": "Small piece of paint missing, about 5 cm across. The layers beneath are not showing."
+    },
+    {
+      "id": "F13",
+      "turbine_id": "T11",
+      "location": "blade A, root cover",
+      "severity_level": 1,
+      "description": "Scuff marks on the root cover. No paint loss."
+    },
+    {
+      "id": "F14",
+      "turbine_id": "T11",
+      "location": "tower, lower flange fasteners",
+      "severity_level": 2,
+      "description": "Surface rust on six fastener heads at the lower flange. Protective covers missing."
+    },
+    {
+      "id": "F15",
+      "turbine_id": "T14",
+      "location": "blade C, rear edge, tip",
+      "severity_level": 2,
+      "description": "Notch in the rear edge, about 10 cm long. No split beyond the notch."
+    },
+    {
+      "id": "F16",
+      "turbine_id": "T14",
+      "location": "nacelle, cooling vent",
+      "severity_level": 1,
+      "description": "Vent grille pushed out of shape. Airflow not blocked."
+    },
+    {
+      "id": "F17",
+      "turbine_id": "T19",
+      "location": "blade A, shell, mid-span",
+      "severity_level": 5,
+      "description": "Shell panel buckled inward over about 1.5 m, with a split along one side."
+    },
+    {
+      "id": "F18",
+      "turbine_id": "T19",
+      "location": "blade A, shell, mid-span",
+      "severity_level": 2,
+      "description": "Fine lines in the paint around the buckled panel."
+    },
+    {
+      "id": "F19",
+      "turbine_id": "T21",
+      "location": "blade C, lightning receptor at the tip",
+      "severity_level": 4,
+      "description": "Receptor missing, leaving a hole in the tip shell where it sat."
+    },
+    {
+      "id": "F20",
+      "turbine_id": "T16",
+      "location": "blade B, front edge, outer third",
+      "severity_level": 4,
+      "description": "Wear through the outer skin over about 0.7 m. The inner filling is visible in two places."
+    },
+    {
+      "id": "F21",
+      "turbine_id": "T16",
+      "location": "tower, ladder cage",
+      "severity_level": 1,
+      "description": "Label plate on the ladder cage faded and unreadable."
+    },
+    {
+      "id": "F22",
+      "turbine_id": "T02",
+      "location": "blade A, root collar",
+      "severity_level": 3,
+      "description": "Rain collar split and lifting over a quarter of the way round."
+    },
+    {
+      "id": "F23",
+      "turbine_id": "T04",
+      "location": "nacelle, gearbox housing",
+      "severity_level": 3,
+      "description": "Oil film on the housing below the shaft seal. No drips on the floor."
+    },
+    {
+      "id": "F24",
+      "turbine_id": "T06",
+      "location": "blade C, front edge, outer third",
+      "severity_level": 2,
+      "description": "Light wear of the paint along the front edge over about 0.4 m. The layers beneath are not showing."
+    },
+    {
+      "id": "F25",
+      "turbine_id": "T07",
+      "location": "blade A, water outlet at the tip",
+      "severity_level": 2,
+      "description": "Water outlet blocked with debris."
+    },
+    {
+      "id": "F26",
+      "turbine_id": "T09",
+      "location": "blade B, rear edge, outer third",
+      "severity_level": 3,
+      "description": "Hairline in the paint along the rear edge, about 0.5 m. Not yet clear whether it goes deeper than the paint."
+    },
+    {
+      "id": "F27",
+      "turbine_id": "T10",
+      "location": "tower, base joint",
+      "severity_level": 2,
+      "description": "Sealant at the tower base joint split over about 2 m. No water staining."
+    },
+    {
+      "id": "F28",
+      "turbine_id": "T12",
+      "location": "blade B, shell, root end",
+      "severity_level": 4,
+      "description": "Blister in the shell about 30 cm across that sounds hollow when tapped."
+    },
+    {
+      "id": "F29",
+      "turbine_id": "T13",
+      "location": "nacelle, wind sensor mast",
+      "severity_level": 1,
+      "description": "Paint on the mast bracket worn to the primer."
+    },
+    {
+      "id": "F30",
+      "turbine_id": "T20",
+      "location": "blade A, front edge, tip",
+      "severity_level": 1,
+      "description": "Protective tape lifting at one end, about 5 cm."
+    }
+  ]
+}

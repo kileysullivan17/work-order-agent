@@ -30,7 +30,7 @@ The API under `/api` holds turbines, inspection findings, draft work orders, wor
 ```
 cp .env.example .env                      # then set DATABASE_URL and TEST_DATABASE_URL
 uv run alembic upgrade head               # create the tables
-uv run python -m work_order_agent.seed    # load the turbines
+uv run python -m work_order_agent.seed    # load the turbines, owners and campaign
 ```
 
 There is no sign-in. `POST /api/workspace` gives each visitor a private copy of the sample data, found by a cookie and deleted after seven days unused. Only the maintenance planner's request approves a draft work order; the agent's `MaintenanceClient` has no call for it.
@@ -39,6 +39,13 @@ The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and
 
 ## Data
 
-The inspection findings are invented. The turbines and their production history come from an open dataset:
+The inspection findings are invented and do not cause the measured lost production. `docs/campaign-placement.md` shows which turbine each one sits on and why.
+
+- `data/campaign.json`: one inspection campaign of 30 inspection findings.
+- `data/severity_levels.json`: the wording of the five severity levels. It is marked `draft` until Kiley approves it.
+- `data/guidance/`: the operating guidance of two invented owners, which differ on which severity level stops the turbine and on how soon each level must be repaired.
+- `scripts/scan.sh`: checks the wording in these files before a push. It runs only on the machine that holds the scanner, not in CI.
+
+The turbines and their production history come from an open dataset:
 
 Clerc, A., & Lingkan, E. (2026). Hill of Towie wind farm open dataset (Version 2.1.0) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.22662930. Released by RES on behalf of TRIG under CC BY 4.0. Derived figures computed by Kiley Sullivan.
