@@ -1,0 +1,155 @@
+"""Fixtures for the maintenance API tests, which need a real Postgres.
+
+They run against TEST_DATABASE_URL (a service container in CI, a Neon branch locally) and
+skip when it is unset. The test database is emptied and rebuilt from the migrations at the
+start of each test session, so it must never be the database the service uses.
+"""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from work_order_agent.app import create_app
+from work_order_agent.db import make_engine
+from work_order_agent.seed import seed_campaign, seed_owner, seed_turbines
+from work_order_agent.settings import get_settings
+
+REPO = Path(__file__).parent.parent.parent
+BASE_URL = "https://testserver"  # the workspace cookie is marked Secure
+
+OWNERS = [
+    {
+        "id": "owner-a",
+        "name": "Owner A",
+        "guidance": [
+            {"severity_level": n, "stop_turbine": n >= 5, "repair_within_days": 400 - 75 * n}
+            for n in range(1, 6)
+        ],
+    },
+    {
+        "id": "owner-b",
+        "name": "Owner B",
+        "guidance": [
+            {"severity_level": n, "stop_turbine": n >= 4, "repair_within_days": 200 - 35 * n}
+            for n in range(1, 6)
+        ],
+    },
+]
+
+CAMPAIGN = [
+    {
+        "id": "F01",
+        "turbine_id": "T01",
+        "location": "blade A, outer third",
+        "severity_level": 2,
+        "description": "Invented test finding one.",
+        "found_on": date(2026, 5, 4),
+    },
+    {
+        "id": "F02",
+        "turbine_id": "T01",
+        "location": "blade B, tip",
+        "severity_level": 4,
+        "description": "Invented test finding two.",
+        "found_on": date(2026, 5, 4),
+    },
+    {
+        "id": "F03",
+        "turbine_id": "T02",
+        "location": "tower, door",
+        "severity_level": 5,
+        "description": "Invented test finding three.",
+        "found_on": date(2026, 5, 4),
+    },
+]
+
+
+def alembic_config(url: str) -> Config:
+    config = Config(str(REPO / "alembic.ini"))
+    config.attributes["url"] = url
+    return config
+
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    settings = get_settings()
+    url = settings.test_database_url
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set; the maintenance API tests need a Postgres")
+    if url == settings.database_url:
+        pytest.fail("TEST_DATABASE_URL is the service's DATABASE_URL; the tests would empty it")
+    return url
+
+
+@pytest.fixture(scope="session")
+def engine(database_url):
+    engine = make_engine(database_url)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    command.upgrade(alembic_config(database_url), "head")
+    with Session(engine) as session, session.begin():
+        seed_turbines(session, REPO / "data" / "turbines.csv")
+        for owner in OWNERS:
+            seed_owner(session, owner)
+        seed_campaign(session, CAMPAIGN)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def app(engine, database_url):
+    return create_app(database_url=database_url)
+
+
+@pytest.fixture
+def db(engine):
+    """A session for reading what the API wrote, and for ageing a workspace."""
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture
+def visitor(app):
+    """A client with no workspace cookie."""
+    return TestClient(app, base_url=BASE_URL)
+
+
+def new_planner(app) -> TestClient:
+    client = TestClient(app, base_url=BASE_URL)
+    assert client.post("/api/workspace").status_code == 201
+    return client
+
+
+@pytest.fixture
+def planner(app):
+    """A maintenance planner: a client holding the cookie of a freshly seeded workspace."""
+    return new_planner(app)
+
+
+@pytest.fixture
+def other_planner(app):
+    return new_planner(app)
+
+
+def draft_body(**changes) -> dict:
+    body = {
+        "turbine_id": "T01",
+        "finding_ids": ["F01", "F02"],
+        "title": "Repair two blade findings on T01",
+        "explanation": "Both findings are on T01, which lost 1.07 percent of expected output.",
+        "priority_score": 61.5,
+    }
+    return body | changes
+
+
+def create_draft(client: TestClient, **changes) -> dict:
+    r = client.post("/api/draft-work-orders", json=draft_body(**changes))
+    assert r.status_code == 201, r.text
+    return r.json()

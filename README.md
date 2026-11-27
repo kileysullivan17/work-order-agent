@@ -23,6 +23,20 @@ docker run -p 8080:8080 work-order-agent
 
 `GET /health` answers `{"ok": true, "version": "..."}`. Settings are read from the environment or a local `.env`; `.env.example` lists them.
 
+## Maintenance API
+
+The API under `/api` holds turbines, inspection findings, draft work orders, work orders and operating guidance; `/docs` describes every endpoint. It needs Postgres:
+
+```
+cp .env.example .env                      # then set DATABASE_URL and TEST_DATABASE_URL
+uv run alembic upgrade head               # create the tables
+uv run python -m work_order_agent.seed    # load the turbines
+```
+
+There is no sign-in. `POST /api/workspace` gives each visitor a private copy of the sample data, found by a cookie and deleted after seven days unused. Only the maintenance planner's request approves a draft work order; the agent's `MaintenanceClient` has no call for it.
+
+The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and are skipped when it is unset.
+
 ## Data
 
 The inspection findings are invented. The turbines and their production history come from an open dataset:
