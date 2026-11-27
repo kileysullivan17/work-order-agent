@@ -31,9 +31,15 @@ DECIDED = {409: {"description": "The draft work order was already decided the ot
 def own_draft(
     session: Session, workspace: Workspace, draft_id: uuid.UUID, lock: bool = False
 ) -> DraftWorkOrder:
-    """A draft in the caller's workspace. Another workspace's draft does not exist here."""
+    """A draft in the caller's workspace, made under its current owner.
+
+    Another workspace's draft does not exist here, and neither does one made under the
+    owner the workspace is not currently using.
+    """
     query = select(DraftWorkOrder).where(
-        DraftWorkOrder.id == draft_id, DraftWorkOrder.workspace_id == workspace.id
+        DraftWorkOrder.id == draft_id,
+        DraftWorkOrder.workspace_id == workspace.id,
+        DraftWorkOrder.owner_id == workspace.owner_id,
     )
     if lock:
         # Two approvals of one draft arriving together wait for each other here.
@@ -152,7 +158,8 @@ def approve_draft(
             select(WorkOrder).where(WorkOrder.draft_work_order_id == draft.id)
         ).one()
 
-    changed = edits.model_dump(exclude_unset=True, mode="json") if edits else {}
+    # A field left out, or sent as null, keeps the draft's value.
+    changed = edits.model_dump(exclude_none=True, mode="json") if edits else {}
     work_order = WorkOrder(
         workspace_id=workspace.id,
         draft_work_order_id=draft.id,

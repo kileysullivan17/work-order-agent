@@ -17,7 +17,11 @@ NO_WORKSPACE = {
 
 
 def get_session(request: Request) -> Iterator[Session]:
-    """One session for the request, committed if the endpoint returns, else rolled back."""
+    """One session for the request, committed if the endpoint returns, else rolled back.
+
+    The commit happens before the response is sent (the dependency is function-scoped), so
+    nobody is told a decision was saved while it could still be lost.
+    """
     sessions = request.app.state.sessions
     if sessions is None:
         raise HTTPException(503, "No database is configured")
@@ -25,7 +29,7 @@ def get_session(request: Request) -> Iterator[Session]:
         yield session
 
 
-DbSession = Annotated[Session, Depends(get_session)]
+DbSession = Annotated[Session, Depends(get_session, scope="function")]
 
 
 def current_workspace(

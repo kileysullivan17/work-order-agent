@@ -196,6 +196,10 @@ class WorkOrder(Base):
     def finding_ids(self) -> list[str]:
         return self.draft.finding_ids
 
+    @property
+    def owner_id(self) -> str:
+        return self.draft.owner_id
+
 
 class Approval(Base):
     """The maintenance planner's decision on a draft work order. One for each draft."""

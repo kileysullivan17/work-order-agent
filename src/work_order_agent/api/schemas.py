@@ -73,7 +73,10 @@ class DraftWorkOrderOut(Out):
 
 
 class Edits(BaseModel):
-    """What the maintenance planner changed while approving. Leave out what stays."""
+    """What the maintenance planner changed while approving.
+
+    Leave out what stays; a field sent as null also stays as the draft had it.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -85,6 +88,7 @@ class Edits(BaseModel):
 class WorkOrderOut(Out):
     id: uuid.UUID
     draft_work_order_id: uuid.UUID
+    owner_id: str = Field(description="The owner whose operating guidance was applied.")
     turbine_id: str
     finding_ids: list[str]
     title: str

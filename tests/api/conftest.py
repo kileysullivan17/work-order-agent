@@ -7,6 +7,7 @@ start of each test session, so it must never be the database the service uses.
 
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from alembic import command
@@ -70,6 +71,21 @@ CAMPAIGN = [
 ]
 
 
+def same_database(a: str | None, b: str | None) -> bool:
+    """Whether two connection strings reach one database, whatever the driver or user.
+
+    Neon gives each branch a direct host and a "-pooler" host; both are the same database.
+    """
+
+    def where(url: str) -> tuple[str, int, str]:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        label, dot, rest = host.partition(".")
+        return label.removesuffix("-pooler") + dot + rest, parts.port or 5432, parts.path
+
+    return bool(a and b) and where(a) == where(b)
+
+
 def alembic_config(url: str) -> Config:
     config = Config(str(REPO / "alembic.ini"))
     config.attributes["url"] = url
@@ -82,8 +98,8 @@ def database_url() -> str:
     url = settings.test_database_url
     if not url:
         pytest.skip("TEST_DATABASE_URL is not set; the maintenance API tests need a Postgres")
-    if url == settings.database_url:
-        pytest.fail("TEST_DATABASE_URL is the service's DATABASE_URL; the tests would empty it")
+    if same_database(url, settings.database_url):
+        pytest.fail("TEST_DATABASE_URL is the service's database; the tests would empty it")
     return url
 
 
