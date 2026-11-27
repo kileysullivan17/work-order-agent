@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from lost_production import COLUMNS, lost_production, power_curve
+from lost_production import COLUMNS, in_period, lost_production, power_curve
 
 DATA = Path(__file__).parent.parent / "data" / "turbines.csv"
 
@@ -67,6 +67,25 @@ def test_records_outside_normal_operation_are_ignored():
     result = lost_production(records(), assessed)
     assert result["records_assessed"] == 48
     assert result["lost_pct"] == pytest.approx(0.0)
+
+
+def test_a_record_running_exactly_590_seconds_counts_as_normal_operation():
+    result = lost_production(records(), records(timeon=590))
+    assert result["records_assessed"] == 48
+
+
+def test_period_runs_from_its_first_day_to_the_end_of_its_last_day():
+    stamps = ["2020-12-31 23:50", "2021-01-01 00:00", "2021-09-22 23:50", "2021-09-23 00:00"]
+    rows = pd.DataFrame({"TimeStamp": pd.to_datetime(stamps)})
+    kept = in_period(rows, ("2021-01-01", "2021-09-22"))
+    assert list(kept["TimeStamp"]) == list(pd.to_datetime(stamps[1:3]))
+
+
+def test_committed_lost_mwh_is_expected_minus_actual():
+    with DATA.open(newline="") as f:
+        for row in csv.DictReader(f):
+            gap = float(row["expected_mwh"]) - float(row["actual_mwh"])
+            assert float(row["lost_mwh"]) == pytest.approx(gap, abs=1e-6), row["turbine_id"]
 
 
 def test_records_outside_normal_operation_do_not_shape_the_baseline():

@@ -153,6 +153,8 @@ def build_table(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
         farm = lost_production(baseline, own_assessed)
         if own["lost_pct"] is None or farm["lost_pct"] is None:
             raise SystemExit(f"{turbine_id}: no usable baseline curve; choose other periods")
+        # Rounded first, so the table's own columns agree: lost = expected - actual.
+        expected_mwh, actual_mwh = round(own["expected_mwh"], 1), round(own["actual_mwh"], 1)
         table.append(
             {
                 "turbine_id": turbine_id,
@@ -161,9 +163,9 @@ def build_table(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
                 "assessed_from": ASSESSED[0],
                 "assessed_to": ASSESSED[1],
                 "records_assessed": own["records_assessed"],
-                "expected_mwh": round(own["expected_mwh"], 1),
-                "actual_mwh": round(own["actual_mwh"], 1),
-                "lost_mwh": round(own["lost_mwh"], 1),
+                "expected_mwh": expected_mwh,
+                "actual_mwh": actual_mwh,
+                "lost_mwh": round(expected_mwh - actual_mwh, 1),
                 "lost_pct": round(own["lost_pct"], 2),
                 "farm_curve_lost_pct": round(farm["lost_pct"], 2),
             }
