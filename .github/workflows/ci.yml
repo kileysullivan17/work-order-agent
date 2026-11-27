@@ -1,0 +1,52 @@
+# Runs on every push to main and every pull request.
+#   test:      lint, formatting and the test suite.
+#   container: builds the image, starts it with no settings, and checks that
+#              it answers /health. No API key or database is needed.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build
+        run: docker build -t work-order-agent:ci .
+
+      - name: Start
+        run: |
+          docker run -d --name woa -p 8080:8080 work-order-agent:ci
+          for i in $(seq 1 30); do curl -sf localhost:8080/health && break; sleep 1; done
+
+      - name: Smoke test
+        run: |
+          set -e
+          fail() { echo "::error::$1"; docker logs woa; exit 1; }
+          h=$(curl -sf localhost:8080/health) || fail "health check failed"
+          echo "$h" | grep -q '"ok":true' || fail "health not ok: $h"
+          [ "$(docker exec woa id -u)" != "0" ] || fail "container runs as root"
+          echo "Health: $h"
