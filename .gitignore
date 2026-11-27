@@ -3,3 +3,5 @@ _to_delete/
 __pycache__/
 .venv/
 .env
+.pytest_cache/
+.ruff_cache/
