@@ -2,7 +2,7 @@
 
 The 30 inspection findings in `data/campaign.json` are invented for this project. They were not recorded on the real turbines, and they do not cause the measured lost production. Each one is attached to a real turbine from the open Hill of Towie dataset so that a priority score can weigh an inspection finding against that turbine's own production history (see `docs/adr/0001-invented-findings-on-real-open-turbines.md`).
 
-The placement is deliberate. Severe findings sit on turbines that perform as expected, and mild findings sit on the turbines with the most lost production, so the priority score is tested where severity level and lost production disagree.
+The placement is deliberate. Most of the severe findings sit on turbines that perform as expected, and most of the mild findings sit on the turbines with the most lost production, so the priority score is tested where severity level and lost production disagree.
 
 ## The mix
 
@@ -50,7 +50,7 @@ Ordered by the turbine's lost production, least first. A negative figure means t
 | F10 | T08 | 1 | 2.09 | highest | nacelle, roof hatch |
 | F11 | T11 | 4 | 3.02 | highest | blade B, lightning receptor at the tip |
 | F12 | T11 | 2 | 3.02 | highest | blade B, shell, outer third |
-| F13 | T11 | 1 | 3.02 | highest | blade A, front edge, mid-span |
+| F13 | T11 | 1 | 3.02 | highest | blade A, root cover |
 | F14 | T11 | 2 | 3.02 | highest | tower, lower flange fasteners |
 
 ## Credit

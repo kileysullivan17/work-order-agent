@@ -4,10 +4,11 @@ import asyncio
 
 from sqlalchemy import select
 
-from work_order_agent.models import Approval
+from work_order_agent.models import Approval, CampaignFinding
+from work_order_agent.seed import seed_campaign, seed_owner, stale_owners
 from work_order_agent.workspaces import COOKIE
 
-from .conftest import create_draft, same_database
+from .conftest import CAMPAIGN, OWNERS, create_draft, same_database
 from .test_decisions import count
 
 
@@ -91,3 +92,26 @@ def test_the_guard_sees_one_database_behind_its_pooled_and_direct_addresses():
     assert not same_database(pooled, other)
     assert not same_database(direct, direct.replace("/neondb", "/other"))
     assert not same_database(direct, None)
+
+
+def test_seeding_again_removes_a_finding_that_left_the_campaign(db):
+    extra = CAMPAIGN[0] | {"id": "F99"}
+    try:
+        seed_campaign(db, [*CAMPAIGN, extra])
+        db.flush()
+        seed_campaign(db, CAMPAIGN)
+        db.flush()
+        ids = db.scalars(select(CampaignFinding.id).order_by(CampaignFinding.id)).all()
+        assert ids == [f["id"] for f in CAMPAIGN]
+    finally:
+        db.rollback()
+
+
+def test_the_seed_names_an_owner_that_is_in_the_database_but_not_in_the_files(db):
+    try:
+        seed_owner(db, {"id": "owner-gone", "name": "Gone", "guidance": []})
+        db.flush()
+        assert stale_owners(db, OWNERS) == ["owner-gone"]
+        assert stale_owners(db, [*OWNERS, {"id": "owner-gone"}]) == []
+    finally:
+        db.rollback()

@@ -90,9 +90,9 @@
     {
       "id": "F13",
       "turbine_id": "T11",
-      "location": "blade A, front edge, mid-span",
+      "location": "blade A, root cover",
       "severity_level": 1,
-      "description": "Dirt and insect build-up along the front edge. No paint loss."
+      "description": "Scuff marks on the root cover. No paint loss."
     },
     {
       "id": "F14",

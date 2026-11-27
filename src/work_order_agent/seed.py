@@ -2,8 +2,8 @@
 
     uv run python -m work_order_agent.seed
 
-Reads DATABASE_URL from the environment or .env. Safe to run again: rows are replaced by
-ID. Workspaces are not touched.
+Reads DATABASE_URL from the environment or .env. Safe to run again: turbines and owners are
+replaced by ID and the campaign is replaced whole. Workspaces are not touched.
 """
 
 import csv
@@ -11,7 +11,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .db import make_sessions
@@ -54,9 +54,21 @@ def seed_owner(session: Session, owner: dict) -> None:
 
 
 def seed_campaign(session: Session, findings: list[dict]) -> None:
-    """The inspection campaign that each new workspace copies."""
-    for finding in findings:
-        session.merge(CampaignFinding(**finding))
+    """The inspection campaign that each new workspace copies, replacing the one before.
+
+    Workspaces that already exist keep the copy they were given.
+    """
+    session.execute(delete(CampaignFinding))
+    session.add_all(CampaignFinding(**finding) for finding in findings)
+
+
+def stale_owners(session: Session, owners: list[dict]) -> list[str]:
+    """Owners in the database that the files no longer hold.
+
+    They are left alone, because workspaces and draft work orders may refer to them.
+    """
+    kept = {owner["id"] for owner in owners}
+    return sorted(set(session.scalars(select(Owner.id))) - kept)
 
 
 def read_owners(data: Path) -> list[dict]:
@@ -82,10 +94,16 @@ def main() -> None:
             seed_owner(session, owner)
         findings = read_campaign(DATA)
         seed_campaign(session, findings)
+        stale = stale_owners(session, owners)
     print(
         f"Seeded {turbines} turbines, {len(owners)} owners with their operating guidance, "
         f"and {len(findings)} inspection findings."
     )
+    if stale:
+        print(
+            f"Left in place, but no longer in data/guidance/: {', '.join(stale)}. "
+            "Remove them by hand if no workspace uses them."
+        )
 
 
 if __name__ == "__main__":
