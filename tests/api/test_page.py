@@ -381,3 +381,51 @@ def test_with_no_database_the_page_says_so():
 def test_the_page_routes_stay_out_of_the_api_documentation(app):
     paths = TestClient(app, base_url=BASE_URL).get("/openapi.json").json()["paths"]
     assert not [p for p in paths if not p.startswith(("/api/", "/health"))]
+
+
+def test_each_decision_button_says_which_draft_it_decides(page):
+    page.post("/run")
+    first, second = drafts(page)
+    markup = page.get("/").text
+    for draft in (first, second):
+        buttons = re.findall(r"<button[^>]*>(.*?)</button>", card(markup, draft["id"]), re.S)
+        names = [text_of(b) for b in buttons]
+        assert names[0] == f"Approve {draft['turbine_id']}: {draft['title']}"
+        assert names[1] == f"Reject {draft['turbine_id']}: {draft['title']}"
+
+
+def test_the_chosen_owner_is_marked_as_current_not_as_a_toggle(page):
+    markup = page.get("/").text
+    assert "aria-pressed" not in markup
+    chosen = re.findall(r'<button[^>]*aria-current="true"[^>]*>(.*?)</button>', markup, re.S)
+    assert [text_of(b) for b in chosen] == ["Owner A"]
+
+
+def test_headings_go_down_one_level_at_a_time(page):
+    page.post("/run")
+    levels = [int(n) for n in re.findall(r"<h([1-6])", page.get("/").text)]
+    assert levels[0] == 1
+    assert all(b - a <= 1 for a, b in zip(levels, levels[1:], strict=False))
+
+
+def contrast(a: str, b: str) -> float:
+    def luminance(colour: str) -> float:
+        parts = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_text_and_focus_colours_keep_their_contrast(page):
+    css = page.get("/").text.split("<style>")[1].split("</style>")[0]
+    colour = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-f]{6})", css))
+    # Nothing is dimmed with opacity, which lowers contrast without changing a colour.
+    assert not re.search(r"opacity:\s*0?\.\d", css.replace("opacity: 0.6; cursor: progress", ""))
+    for surface in ("sheet", "panel", "decided"):
+        for text in ("ink", "quiet", "stop", "done", "sea"):
+            assert contrast(colour[text], colour[surface]) >= 4.5, (text, surface)
+    for surface in ("mist", "sheet", "panel", "decided"):
+        assert contrast(colour["focus"], colour[surface]) >= 3, surface
+        assert contrast(colour["field-edge"], colour[surface]) >= 3, surface

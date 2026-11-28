@@ -8,6 +8,10 @@
   :root {
     --mist: #eef1ef;
     --sheet: #ffffff;
+    --panel: #f6f8f7;
+    --decided: #e7ecea;
+    --focus: #14252b;
+    --field-edge: #56676d;
     --ink: #14252b;
     --quiet: #56676d;
     --line: #cbd3d0;
@@ -26,7 +30,8 @@
     font: 16px/1.5 var(--body);
   }
   a { color: var(--sea); }
-  :focus-visible { outline: 3px solid var(--s3); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   .top { background: var(--ink); color: #fff; }
   .top-in, .cols, .foot { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
@@ -73,12 +78,12 @@
     scroll-margin-top: 16px;
   }
   .order.stop { border-left: 8px solid var(--stop); }
-  .gutter { padding: 18px 14px; border-right: 1px solid var(--line); background: #f6f8f7; }
+  .gutter { padding: 18px 14px; border-right: 1px solid var(--line); background: var(--panel); }
   .turbine { font: 700 2.1rem/1 var(--narrow); margin: 0; }
   .score { font: 600 1.7rem/1 var(--narrow); margin: 18px 0 0; }
   .gutter small { display: block; color: var(--quiet); font-size: 0.78rem; line-height: 1.25; margin-top: 3px; }
   .sheet { padding: 18px 20px 20px; min-width: 0; }
-  .sheet h3 { margin: 0 0 6px; font: 600 1.3rem/1.25 var(--narrow); overflow-wrap: anywhere; }
+  .sheet h2 { margin: 0 0 6px; font: 600 1.3rem/1.25 var(--narrow); overflow-wrap: anywhere; }
   .rule { margin: 0 0 10px; color: var(--stop); font-weight: 600; }
   .rule span { display: block; font-weight: 400; color: var(--ink); }
   .flag { margin: 0 0 10px; color: var(--quiet); font-size: 0.92rem; }
@@ -103,17 +108,18 @@
   .acts form { margin: 0; }
   details.edit { flex: 1 1 100%; }
   details.edit summary { cursor: pointer; color: var(--sea); font-weight: 600; padding: 6px 0; width: fit-content; }
-  details.edit form { margin-top: 8px; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); background: #f6f8f7; }
+  details.edit form { margin-top: 8px; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); background: var(--panel); }
   label { display: grid; gap: 4px; font-weight: 600; font-size: 0.92rem; }
   input[type=text], input[type=date], textarea {
-    font: 1rem/1.4 var(--body); padding: 8px 10px; border: 1px solid #8b9a9e; border-radius: 3px;
+    font: 1rem/1.4 var(--body); padding: 8px 10px; border: 1px solid var(--field-edge); border-radius: 3px;
     background: #fff; color: var(--ink); width: 100%;
   }
   input[type=date] { max-width: 220px; }
   textarea { min-height: 8.5em; resize: vertical; }
   .hint { font-weight: 400; color: var(--quiet); }
 
-  .order.decided .gutter, .order.decided .sheet { opacity: 0.78; }
+  /* A decided draft is set back by its surface, never by dimming its text. */
+  .order.decided, .order.decided .gutter { background: var(--decided); }
   .verdict { margin: 0; font-weight: 700; }
   .verdict.approved { color: var(--done); }
   .verdict.rejected { color: var(--quiet); }
@@ -122,7 +128,7 @@
   aside p { margin: 0 0 10px; font-size: 0.92rem; }
   .owners { display: grid; gap: 8px; }
   .owners button { width: 100%; text-align: left; }
-  .owners button[aria-pressed=true] { cursor: default; }
+  .owners button[aria-current] { cursor: default; }
   .scale { list-style: none; margin: 0; padding: 0; }
   .scale li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
   .scale .name { font: 600 1.05rem/1.2 var(--narrow); }
@@ -213,7 +219,7 @@
       <small>priority score</small>
     </div>
     <div class="sheet">
-      <h3>{{ card.title }}</h3>
+      <h2>{{ card.title }}</h2>
       {% if card.stop_turbine %}
         <p class="rule">Stop the turbine{% if card.forced_by %}<span>{{ card.forced_by }}</span>{% endif %}</p>
       {% elif card.forced_by %}
@@ -239,8 +245,8 @@
 
       {% if card.status == "undecided" %}
       <div class="acts">
-        <form method="post" action="/drafts/{{ card.id }}/approve"><button type="submit">Approve</button></form>
-        <form method="post" action="/drafts/{{ card.id }}/reject"><button type="submit" class="turn-down">Reject</button></form>
+        <form method="post" action="/drafts/{{ card.id }}/approve"><button type="submit">Approve <span class="vh">{{ card.turbine_id }}: {{ card.title }}</span></button></form>
+        <form method="post" action="/drafts/{{ card.id }}/reject"><button type="submit" class="turn-down">Reject <span class="vh">{{ card.turbine_id }}: {{ card.title }}</span></button></form>
         <details class="edit">
           <summary>Edit, then approve</summary>
           <form method="post" action="/drafts/{{ card.id }}/approve">
@@ -274,13 +280,13 @@
     <form method="post" action="/owner" class="owners">
       {% for owner in owners %}
       <button type="submit" name="owner_id" value="{{ owner.id }}"
-        {% if owner.id == owner_id %}aria-pressed="true"{% else %}aria-pressed="false" class="plain"{% endif %}>{{ owner.name }}</button>
+        {% if owner.id == owner_id %}aria-current="true"{% else %}class="plain"{% endif %}>{{ owner.name }}</button>
       {% endfor %}
     </form>
   </section>
   <section>
     <h2>Operating guidance of {{ owner_name }}</h2>
-    <ol class="scale" reversed>
+    <ul class="scale">
       {% for g in guidance %}
       <li>
         <span class="pips l{{ g.severity_level }}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
@@ -289,7 +295,7 @@
         <p class="must{{ ' halt' if g.stop_turbine }}">{{ g.requirement }}</p>
       </li>
       {% endfor %}
-    </ol>
+    </ul>
     {% if draft_wording %}<p class="draft-wording">Draft wording: the names and descriptions of the severity levels are not final.</p>{% endif %}
   </section>
 </aside>
