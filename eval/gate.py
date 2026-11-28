@@ -1,6 +1,7 @@
 """Decides pass or fail for a promptfoo run against thresholds.json.
 
     python eval/gate.py <canaries.json> <run.json>
+    python eval/gate.py --runs=<runs.json> <canaries.json> <run.json>
     python eval/gate.py --only=canary <canaries.json>
 
 Prints a table with one row for each metric (also to the GitHub job summary when run in
@@ -29,11 +30,22 @@ def explanation_of(row: dict) -> str:
     return canned.removeprefix("EXPLANATION:\n").split("\n\nDATA:\n")[0].strip()
 
 
-def decide(files: list, thresholds: dict) -> tuple[bool, str]:
-    """Whether the gate passes, and the report to show."""
+def collected_explanations(runs: Path) -> int:
+    """How many draft work orders collect.py recorded: one explanation each."""
+    return sum(len(run.get("drafts", [])) for run in json.loads(Path(runs).read_text()))
+
+
+def decide(
+    files: list, thresholds: dict, runs: Path | None = None, strict: bool = True
+) -> tuple[bool, str]:
+    """Whether the gate passes, and the report to show.
+
+    `runs` is collect.py's file; with it, every explanation collected must have been
+    graded. `strict` also fails the gate on a failed check that no threshold covers.
+    """
     rows = [r for f in files for r in json.loads(Path(f).read_text())["results"]["results"]]
     tally: dict[str, dict] = {}
-    misses, errors = [], []
+    misses, errors, unnamed = [], [], 0
     for row in rows:
         case_id = (row.get("vars") or {}).get("id", "?")
         components = (row.get("gradingResult") or {}).get("componentResults") or []
@@ -43,14 +55,15 @@ def decide(files: list, thresholds: dict) -> tuple[bool, str]:
             continue
         for component in components:
             metric = (component.get("assertion") or {}).get("metric")
-            if not metric:
-                continue
-            counted = tally.setdefault(metric, {"passed": 0, "scored": 0})
-            counted["scored"] += 1
-            if component.get("pass"):
-                counted["passed"] += 1
-            else:
-                misses.append((case_id, metric, first_line(component.get("reason")), row))
+            if metric:
+                counted = tally.setdefault(metric, {"passed": 0, "scored": 0})
+                counted["scored"] += 1
+                if component.get("pass"):
+                    counted["passed"] += 1
+            if not component.get("pass"):
+                unnamed += not metric
+                reason = first_line(component.get("reason"))
+                misses.append((case_id, metric or "no metric", reason, row))
 
     failed = False
     table = ["| Metric | Passed | Minimum | Result |", "| --- | --- | --- | --- |"]
@@ -60,27 +73,38 @@ def decide(files: list, thresholds: dict) -> tuple[bool, str]:
         got = tally.get(metric, {"passed": 0, "scored": 0})
         if "max_misses" in wanted:
             # The number of explanations varies from run to run, so this one is a ceiling
-            # on misses, not a floor on passes.
+            # on misses, not a floor on passes. Every explanation collected must be graded.
             n = wanted["max_misses"]
-            ok = got["scored"] > 0 and got["scored"] - got["passed"] <= n
-            of, least = got["scored"], f"at most {n} miss{'' if n == 1 else 'es'}"
+            expected = collected_explanations(runs) if runs else got["scored"]
+            ok = 0 < got["scored"] == expected and got["scored"] - got["passed"] <= n
+            count = f"{got['passed']} of {got['scored']}"
+            if expected != got["scored"]:
+                count += f" ({expected} collected)"
+            least = f"at most {n} miss{'' if n == 1 else 'es'}"
         else:
-            ok = got["passed"] >= wanted["min"]
-            of, least = wanted["of"], str(wanted["min"])
+            # Exactly the expected number of cases must be scored: one extra case, or a
+            # file read twice, must not make up for a miss.
+            ok = got["scored"] == wanted["of"] and got["passed"] >= wanted["min"]
+            count = f"{got['passed']} of {wanted['of']}"
+            if got["scored"] != wanted["of"] and got["scored"]:
+                count = f"{got['passed']} of {got['scored']} scored ({wanted['of']} expected)"
+            least = str(wanted["min"])
         failed = failed or not ok
-        table.append(
-            f"| {metric} | {got['passed']} of {of} | {least} | {'pass' if ok else 'FAIL'} |"
-        )
+        table.append(f"| {metric} | {count} | {least} | {'pass' if ok else 'FAIL'} |")
     if len(errors) > thresholds.get("max_errors", 0):
+        failed = True
+    unjudged = [m for m in tally if not isinstance(thresholds.get(m), dict)] if strict else []
+    if unjudged or (strict and unnamed):
         failed = True
 
     report = [f"## Eval gate: {'FAILED' if failed else 'passed'}", "", *table]
+    if unjudged:
+        report += ["", "**Not judged:**"]
+        report += [f"- {metric}: scored but has no threshold" for metric in unjudged]
     if errors:
         n = len(errors)
-        report += [
-            "",
-            f"**{n} case{' errored and was' if n == 1 else 's errored and were'} not scored:**",
-        ]
+        were = " errored and was" if n == 1 else "s errored and were"
+        report += ["", f"**{n} case{were} not scored:**"]
         report += [f"- {case_id}: {error}" for case_id, error in errors]
     if misses:
         report += ["", "**Misses:**"]
@@ -93,15 +117,21 @@ def decide(files: list, thresholds: dict) -> tuple[bool, str]:
 
 def main(files: list[str], thresholds: Path = THRESHOLDS) -> int:
     # --only=canary judges one metric alone, for running the canaries by themselves.
+    # --runs=<runs.json> makes sure every explanation collected was graded.
     only = [a.removeprefix("--only=") for a in files if a.startswith("--only=")]
-    files = [a for a in files if not a.startswith("--only=")]
+    runs = [a.removeprefix("--runs=") for a in files if a.startswith("--runs=")]
+    files = [a for a in files if not a.startswith("--")]
     if not files:
         print("Usage: python eval/gate.py <promptfoo-output.json> [more.json]", file=sys.stderr)
         return 2
     wanted = json.loads(Path(thresholds).read_text())
+    unknown = [m for m in only if not isinstance(wanted.get(m), dict)]
+    if unknown:
+        print(f"No such metric in thresholds.json: {', '.join(unknown)}", file=sys.stderr)
+        return 2
     if only:
         wanted = {k: v for k, v in wanted.items() if k in only or not isinstance(v, dict)}
-    passed, report = decide(files, wanted)
+    passed, report = decide(files, wanted, runs=runs[0] if runs else None, strict=not only)
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

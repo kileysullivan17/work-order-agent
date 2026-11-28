@@ -59,10 +59,12 @@ def generate_tests(runs: list[dict] | None = None) -> list[dict]:
     )
     for run in scored:
         known = {f["id"] for f in run["findings"]}
+        turbines = {t["id"] for t in run["turbines"]}
         for draft in run["drafts"]:
-            # A draft that names a finding that does not exist has no data to check
-            # against; the ids metric reports it.
-            if not set(draft["finding_ids"]) <= known:
+            # A draft with no findings, an unknown finding or an unknown turbine has no
+            # data to check against; the ids metric reports it.
+            ids = draft["finding_ids"]
+            if not ids or not set(ids) <= known or draft["turbine_id"] not in turbines:
                 continue
             name = f"{run['owner_id']} {draft['turbine_id']} {'+'.join(draft['finding_ids'])}"
             tests.append(

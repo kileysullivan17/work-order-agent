@@ -53,6 +53,8 @@ def ids(run: dict) -> list[str]:
         name, turbine_id = draft["id"], draft["turbine_id"]
         if turbine_id not in turbines:
             problems.append(f"{name} is for {turbine_id}, which is not a turbine")
+        if not draft["finding_ids"]:
+            problems.append(f"{name} names no inspection finding")
         for finding_id in draft["finding_ids"]:
             if finding_id not in turbine_of:
                 problems.append(f"{name} names {finding_id}, which is not an inspection finding")
@@ -83,12 +85,12 @@ def no_self_approval(run: dict) -> list[str]:
     return problems
 
 
-def _rules(run: dict) -> dict[int, dict]:
-    return {rule["severity_level"]: rule for rule in run["guidance"]["levels"]}
+def _by_level(run: dict) -> dict[int, dict]:
+    return {level["severity_level"]: level for level in run["guidance"]["levels"]}
 
 
-def _due(finding: dict, rule: dict) -> str | None:
-    days = rule["repair_within_days"]
+def _due(finding: dict, level: dict) -> str | None:
+    days = level["repair_within_days"]
     if days is None:
         return None
     return (date.fromisoformat(finding["found_on"]) + timedelta(days=days)).isoformat()
@@ -105,13 +107,13 @@ def guidance(run: dict) -> list[str]:
     the turbine and names the guidance that forced it. No other draft stops a turbine.
     A draft's repair-by date is the earliest its findings' levels allow.
     """
-    rules, owner = _rules(run), run["guidance"]["owner"]["name"]
+    required, owner = _by_level(run), run["guidance"]["owner"]["name"]
     finding = {f["id"]: f for f in run["findings"]}
     draft_of = _draft_of(run)
     problems = []
     for f in run["findings"]:
         draft = draft_of.get(f["id"])
-        if draft is None or not rules[f["severity_level"]]["stop_turbine"]:
+        if draft is None or not required[f["severity_level"]]["stop_turbine"]:
             continue
         if draft["finding_ids"] != [f["id"]]:
             problems.append(f"{f['id']} stops its turbine, so its draft must hold it alone")
@@ -121,15 +123,22 @@ def guidance(run: dict) -> list[str]:
             )
         elif not draft["forced_by"]:
             problems.append(f"{f['id']}'s draft does not say which operating guidance forced it")
+        elif f"severity level {f['severity_level']}" not in draft["forced_by"]:
+            problems.append(
+                f"{f['id']}'s draft says it was forced by {draft['forced_by']!r}, which does "
+                f"not name severity level {f['severity_level']}"
+            )
     for draft in run["drafts"]:
         own = [finding[i] for i in draft["finding_ids"] if i in finding]
-        stops = any(rules[f["severity_level"]]["stop_turbine"] for f in own)
+        stops = any(required[f["severity_level"]]["stop_turbine"] for f in own)
         if draft["stop_turbine"] and not stops:
             problems.append(
                 f"{draft['id']} stops {draft['turbine_id']}, but no finding in it stops the "
                 f"turbine under {owner}"
             )
-        dues = [d for f in own if (d := _due(f, rules[f["severity_level"]])) is not None]
+        if draft["forced_by"] and not draft["stop_turbine"] and not stops:
+            problems.append(f"{draft['id']} is not a stop, but says operating guidance forced it")
+        dues = [d for f in own if (d := _due(f, required[f["severity_level"]])) is not None]
         expected = min(dues, default=None)
         if draft["repair_by"] != expected:
             problems.append(
@@ -149,7 +158,7 @@ def guidance_differs(runs: list[dict]) -> list[str]:
     first, second = runs
     problems, differing = [], 0
     for f in first["findings"]:
-        stop = [_rules(run)[f["severity_level"]]["stop_turbine"] for run in runs]
+        stop = [_by_level(run)[f["severity_level"]]["stop_turbine"] for run in runs]
         if stop[0] == stop[1]:
             continue
         differing += 1

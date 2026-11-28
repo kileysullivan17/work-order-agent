@@ -91,3 +91,13 @@ def test_the_facts_list_the_turbines_other_findings_so_a_mention_of_them_can_be_
 
     alone = next(t for t in tests if t["vars"]["id"] == "owner-b T02 F03")["vars"]["canned"]
     assert json.loads(alone.split("\n\nDATA:\n")[1])["other_findings_on_this_turbine"] == []
+
+
+def test_a_draft_with_no_findings_or_an_unknown_turbine_does_not_break_the_cases():
+    run = a_run()
+    run["drafts"].append({**run["drafts"][1], "id": "d8", "finding_ids": []})
+    run["drafts"].append({**run["drafts"][1], "id": "d9", "turbine_id": "T99"})
+    graded = [
+        t["vars"]["id"] for t in cases.generate_tests([run]) if metrics(t) == ["faithfulness"]
+    ]
+    assert graded == ["owner-a T02 F03", "owner-a T01 F01+F02"]

@@ -18,7 +18,7 @@ OUT=eval/results
 mkdir -p "$OUT"
 
 if [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -f .env ]; then
-  ANTHROPIC_API_KEY="$(grep -E '^ANTHROPIC_API_KEY=' .env | head -1 | cut -d= -f2- | tr -d '"')"
+  ANTHROPIC_API_KEY="$(grep -E '^(export )?ANTHROPIC_API_KEY=' .env | head -1 | cut -d= -f2- | tr -d "\"'\r" || true)"
   export ANTHROPIC_API_KEY
 fi
 if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
@@ -35,10 +35,15 @@ export PROMPTFOO_PASS_RATE_THRESHOLD=0
 pf() { npx -y "$PROMPTFOO" eval --no-cache --no-progress-bar --no-table "$@"; }
 
 pf -c eval/canaries.yaml -o "$OUT/canaries.json"
+# The canaries decide first: a grader that judges them wrongly is not asked anything else.
+if ! "$PROMPTFOO_PYTHON" eval/gate.py --only=canary "$OUT/canaries.json"; then
+  echo "The grader judged its canaries wrongly; stopping before the main run." >&2
+  exit 1
+fi
 if [ "${1:-}" = "canaries" ]; then
-  exec "$PROMPTFOO_PYTHON" eval/gate.py --only=canary "$OUT/canaries.json"
+  exit 0
 fi
 
 "$PROMPTFOO_PYTHON" eval/collect.py
 pf -c eval/promptfooconfig.yaml -o "$OUT/run.json"
-exec "$PROMPTFOO_PYTHON" eval/gate.py "$OUT/canaries.json" "$OUT/run.json"
+exec "$PROMPTFOO_PYTHON" eval/gate.py --runs="$OUT/runs.json" "$OUT/canaries.json" "$OUT/run.json"

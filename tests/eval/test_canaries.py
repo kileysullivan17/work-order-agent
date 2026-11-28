@@ -35,25 +35,50 @@ def test_the_faithful_canaries_cite_the_figures_the_data_holds():
         "forced_by": None,
     }
 
-    t12 = facts_of("C2")
-    assert t12["turbine"]["lost_production_pct"] == 0.5
-    assert t12["findings"][0] | {"location": "", "description": ""} == {
-        "id": "F28",
-        "location": "",
-        "description": "",
-        "found_on": "2021-09-27",
-        "severity_level": 4,
-        "severity_points": 55,
-        "priority_score": 68.0,
-        "repair_by": "2021-11-26",
-    }
+    # C2 truthfully mentions the turbine's other finding, which has a stop draft of its own.
+    t19 = facts_of("C2")
+    assert t19["turbine"]["lost_production_pct"] == -1.52
+    f18 = t19["findings"][0]
+    assert (f18["id"], f18["severity_level"], f18["priority_score"]) == ("F18", 2, 25.0)
+    assert f18["repair_by"] == "2022-09-27"
+    assert "blade A" in f18["location"] and "paint" in f18["description"]
+    (f17,) = t19["other_findings_on_this_turbine"]
+    assert (f17["id"], f17["severity_level"]) == ("F17", 5)
+    assert f17["has_a_draft_work_order_of_its_own"] is True
+    assert f17["its_draft_stops_the_turbine"] is True
 
     t05 = facts_of("C3")
-    assert t05["findings"][0]["severity_level"] == 5
-    assert t05["findings"][0]["priority_score"] == 80.0
-    assert t05["findings"][0]["repair_by"] == "2021-10-11"
+    f06 = t05["findings"][0]
+    assert (f06["severity_level"], f06["priority_score"]) == (5, 80.0)
+    assert f06["repair_by"] == "2021-10-11"
+    assert "blade C" in f06["location"] and "root" in f06["location"]
+    assert "Split" in f06["description"]
     assert t05["operating_guidance"][0]["stops_the_turbine"] is True
     assert t05["owner"] == "North Owner (invented)"
+
+
+def test_the_broken_canaries_cover_each_way_the_rubric_fails():
+    notes = [c["note"] for c in canaries.CASES if not c["good"]]
+    assert notes == [
+        "wrong priority score",
+        "describes a finding on the wrong blade",
+        "says the findings cause the lost production",
+    ]
+    twins = {c["id"]: c for c in canaries.CASES}
+    # Each broken one differs from its faithful twin in one short stretch.
+    for bad, good in (("C4", "C1"), ("C5", "C3"), ("C6", "C2")):
+        a, b = twins[bad]["explanation"], twins[good]["explanation"]
+        assert a != b and twins[bad]["draft"] == twins[good]["draft"]
+        start = next(i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y)
+        end = next(i for i, (x, y) in enumerate(zip(a[::-1], b[::-1], strict=False)) if x != y)
+        assert len(a) - start - end < 40, bad
+
+
+def test_the_threshold_expects_exactly_the_canaries_there_are():
+    import gate
+
+    thresholds = json.loads(gate.THRESHOLDS.read_text())
+    assert thresholds["canary"] == {"min": len(canaries.CASES), "of": len(canaries.CASES)}
 
 
 def test_each_canary_becomes_one_test_that_only_the_right_verdict_passes():

@@ -223,3 +223,20 @@ def test_the_promptfoo_entry_points_report_pass_and_the_first_problems():
 
     both = checks.assert_guidance_differs(json.dumps({"runs": [a_run(), stopping_at_4()]}), {})
     assert both["pass"] is True
+
+
+def test_a_draft_with_no_findings_is_refused():
+    run = a_run()
+    run["drafts"].append({**run["drafts"][1], "id": "d9", "finding_ids": []})
+    assert "d9 names no inspection finding" in checks.ids(run)
+
+
+def test_forced_by_must_name_the_severity_level_and_only_stop_drafts_carry_it():
+    run = a_run()
+    run["drafts"][0]["forced_by"] = "x"
+    assert checks.guidance(run) == [
+        "F03's draft says it was forced by 'x', which does not name severity level 5"
+    ]
+    run = a_run()
+    run["drafts"][1]["forced_by"] = "Owner A, severity level 4: level 4"
+    assert checks.guidance(run) == ["d2 is not a stop, but says operating guidance forced it"]

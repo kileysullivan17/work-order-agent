@@ -142,3 +142,59 @@ def test_the_committed_thresholds_allow_no_miss_except_in_faithfulness():
     assert thresholds["canary"]["of"] == 6
     assert 0 <= thresholds["faithfulness"]["max_misses"] <= 3
     assert thresholds["max_errors"] == 0
+
+
+def test_more_cases_scored_than_expected_cannot_hide_a_miss(tmp_path):
+    # A third owner, a seventh canary or a file given twice: passes alone must not decide.
+    rows = passing_rows() + [row("run-owner-c", ("coverage", False, "F06 is in no draft"))]
+    passed, report = gate.decide([output(tmp_path, "run.json", rows)], THRESHOLDS)
+    assert not passed
+    assert "| coverage | 2 of 3 scored (2 expected) | 2 | FAIL |" in report
+
+    rows = passing_rows() + [row("run-owner-c", ("coverage", True, "ok"))]
+    passed, report = gate.decide([output(tmp_path, "run.json", rows)], THRESHOLDS)
+    assert not passed
+    assert "| coverage | 3 of 3 scored (2 expected) | 2 | FAIL |" in report
+
+
+def test_a_failed_check_on_a_metric_with_no_threshold_fails_the_gate(tmp_path):
+    rows = passing_rows() + [row("run-owner-a", ("order", False, "wrong order"))]
+    passed, report = gate.decide([output(tmp_path, "run.json", rows)], THRESHOLDS)
+    assert not passed
+    assert "order: scored but has no threshold" in report
+
+    rows = passing_rows() + [row("run-owner-a", (None, False, "something unnamed failed"))]
+    passed, report = gate.decide([output(tmp_path, "run.json", rows)], THRESHOLDS)
+    assert not passed
+    assert "- run-owner-a (no metric): something unnamed failed" in report
+
+
+def test_faithfulness_must_grade_every_explanation_that_was_collected(tmp_path):
+    files = [output(tmp_path, "run.json", passing_rows())]
+    runs = tmp_path / "runs.json"
+
+    def collected(n_a, n_b):
+        drafts = [{"id": "d"}]
+        runs.write_text(
+            json.dumps(
+                [
+                    {"owner_id": "owner-a", "drafts": drafts * n_a},
+                    {"owner_id": "owner-b", "drafts": drafts * n_b},
+                    {"owner_id": "owner-c", "error": "HTTP 502"},
+                ]
+            )
+        )
+        return runs
+
+    assert gate.decide(files, THRESHOLDS, runs=collected(2, 1))[0]
+    passed, report = gate.decide(files, THRESHOLDS, runs=collected(20, 20))
+    assert not passed
+    assert "| faithfulness | 3 of 3 (40 collected) | at most 1 miss | FAIL |" in report
+
+
+def test_an_unknown_only_is_refused_not_passed_with_an_empty_table(tmp_path, capsys):
+    thresholds = tmp_path / "thresholds.json"
+    thresholds.write_text(json.dumps(THRESHOLDS))
+    bad = output(tmp_path, "canaries.json", [row("C1", ("canary", False, "wrong"))])
+    assert gate.main(["--only=canry", str(bad)], thresholds=thresholds) == 2
+    assert "canry" in capsys.readouterr().err

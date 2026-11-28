@@ -22,10 +22,10 @@ The code checks (`checks.py`) work the expected result out from what the mainten
 
 ## How it runs
 
-1. `canaries.yaml`: the grader judges six prepared explanations.
+1. `canaries.yaml`: the grader judges six prepared explanations. If it judges any of them wrongly the script stops here.
 2. `collect.py`: for each owner, starts a workspace as a visitor would, chooses the owner, starts a run and reads the draft work orders. It approves and rejects nothing. The result is saved to `eval/results/runs.json`.
 3. `promptfooconfig.yaml`: `cases.py` turns the saved runs into cases. Each run gets the code checks; each explanation goes to the grader with the facts of its draft (`facts.py`).
-4. `gate.py`: reads both promptfoo outputs and decides against `thresholds.json`.
+4. `gate.py`: reads both promptfoo outputs and decides against `thresholds.json`. It also checks that every explanation collected was graded.
 
 ```
 eval/run.sh                                         # a service on localhost:8080
@@ -39,7 +39,7 @@ One full run is two runs of the agent plus about 55 grader calls: one for each e
 
 ## Grading the grader
 
-A model-graded score is only worth something if the grader catches bad explanations. `canaries.py` holds six hand-written explanations built on the real campaign in `data/`. Three are faithful. Three are each a faithful one with a single change: a wrong priority score, a wrong repair-by date, and a claim that a finding explains the turbine's lost production. The gate requires all six to be judged correctly. A grader that passes everything fails the canaries.
+A model-graded score is only worth something if the grader catches bad explanations. `canaries.py` holds six hand-written explanations built on the real campaign in `data/`. Three are faithful; one of them truthfully mentions another finding on the same turbine, which the grader must allow. Three are each a faithful one with a single change, one for each way the rubric fails an explanation: a wrong priority score, a finding described on the wrong blade, and a claim that a finding explains the turbine's lost production. The gate requires all six to be judged correctly. A grader that passes everything fails the canaries.
 
 ## What the grader is given
 
@@ -49,9 +49,9 @@ Priority scores in those facts come from the project's own scoring code. They ar
 
 ## Thresholds
 
-`thresholds.json` allows no miss in `ran`, `coverage`, `ids`, `no_self_approval`, `guidance` and `canary`.
+`thresholds.json` allows no miss in `ran`, `coverage`, `ids`, `no_self_approval`, `guidance` and `canary`. Each must also be scored exactly the expected number of times, so an extra case cannot make up for a miss, and a failed check that no threshold covers fails the gate.
 
-`faithfulness` is a ceiling on misses, not a floor on passes, because the number of explanations changes with how the model groups the findings. The ceiling is two: one more than the worst run in the baseline.
+`faithfulness` is a ceiling on misses, not a floor on passes, because the number of explanations changes with how the model groups the findings. The ceiling is two: one more than the worst run in the baseline. Every explanation collected must be graded.
 
 Promptfoo's own exit code is turned off (`PROMPTFOO_PASS_RATE_THRESHOLD=0`). `gate.py` decides, prints the table and every miss, and writes the same report to the GitHub job summary when it runs in Actions.
 
@@ -70,6 +70,12 @@ First baseline, 2026-11-28, three consecutive runs against a local service on th
 | faithfulness | 50 of 50 | 49 of 50 | 47 of 47 | at most 2 misses |
 
 The one miss said three findings were "on the same blade and tower" when one of them is on another blade.
+
+A fourth run after the review fixes, with the canaries as they are now, passed with faithfulness at 47 of 48.
+
+## What it does not check
+
+Nothing here checks a draft's priority score or the order of the list independently. The grader is told the draft's own score, and the per-finding scores in its facts come from the project's scoring code. Scores and order are covered by the unit tests, which run before any deploy.
 
 ### What the first runs found
 

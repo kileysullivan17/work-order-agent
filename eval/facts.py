@@ -21,13 +21,13 @@ DATA = Path(__file__).parent.parent / "data"
 def draft_facts(run: dict, draft: dict) -> dict:
     """What is true about one draft work order, from the run it belongs to."""
     scored = {s.finding_id: s for s in score_findings(run["findings"], run["turbines"])}
-    rules = {rule["severity_level"]: rule for rule in run["guidance"]["levels"]}
+    required = {level["severity_level"]: level for level in run["guidance"]["levels"]}
     finding = {f["id"]: f for f in run["findings"]}
     lost = {t["id"]: t["lost_pct"] for t in run["turbines"]}
     own = [finding[i] for i in draft["finding_ids"]]
 
     def due(f: dict) -> str | None:
-        days = rules[f["severity_level"]]["repair_within_days"]
+        days = required[f["severity_level"]]["repair_within_days"]
         if days is None:
             return None
         return (date.fromisoformat(str(f["found_on"])) + timedelta(days=days)).isoformat()
@@ -84,9 +84,9 @@ def draft_facts(run: dict, draft: dict) -> dict:
         "operating_guidance": [
             {
                 "severity_level": level,
-                "stops_the_turbine": rules[level]["stop_turbine"],
-                "repair_within_days": rules[level]["repair_within_days"],
-                "requires": rules[level]["wording"],
+                "stops_the_turbine": required[level]["stop_turbine"],
+                "repair_within_days": required[level]["repair_within_days"],
+                "requires": required[level]["wording"],
             }
             for level in sorted({f["severity_level"] for f in own + others})
         ],
