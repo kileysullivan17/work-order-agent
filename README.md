@@ -37,6 +37,26 @@ There is no sign-in. `POST /api/workspace` gives each visitor a private copy of 
 
 The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and are skipped when it is unset.
 
+## The agent
+
+`POST /api/runs` starts a run for the caller's workspace under its current owner. The run is a LangGraph graph (`src/work_order_agent/agent/`):
+
+1. `load`: the inspection findings, turbines and operating guidance, through `MaintenanceClient`.
+2. `score`: the priority score, in code.
+3. `apply_guidance`: the operating guidance, in code. A finding that stops its turbine gets a draft work order of its own here, before any model is asked.
+4. `group_and_explain`: the grouping model proposes groups for the rest and explains each one. It is given the scores as facts and has no way to set one.
+5. `validate`: code checks that every finding is in exactly one group and every ID exists. A bad answer gets one retry; a second gives one draft for each finding, flagged ungrouped.
+6. `save_drafts`: through the client.
+7. `await_planner`: the run stops. Each approval or rejection resumes it, and it ends when no draft is undecided.
+
+Draft work orders that stop a turbine are listed first, then the highest priority score. The run never decides a draft.
+
+Settings, all optional:
+
+- `ANTHROPIC_API_KEY`: without it no model is called, and every finding the guidance did not force gets a draft of its own.
+- `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`: tracing is off unless both are set. A trace holds finding IDs, scores, groups and token usage, and nothing about the visitor.
+- `DAILY_RUN_CAP` (default 50): runs that may ask the model in one day, across all visitors. Past it, a run uses the groups of the last stored example run and says so.
+
 ## Data
 
 The inspection findings are invented and do not cause the measured lost production. `docs/campaign-placement.md` shows which turbine each one sits on and why. `docs/priority-score.md` proposes the priority score that orders them, with worked examples and the whole campaign in order.

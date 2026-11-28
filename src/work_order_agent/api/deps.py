@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from ..models import Workspace
 from ..workspaces import COOKIE, find_workspace
 
+AFTER_COMMIT = "after_commit"  # session.info key: calls to make once the request commits
+
 NO_WORKSPACE = {
     401: {"description": "No workspace cookie, or one that matches no workspace."},
     503: {"description": "The service has no database configured."},
@@ -25,8 +27,12 @@ def get_session(request: Request) -> Iterator[Session]:
     sessions = request.app.state.sessions
     if sessions is None:
         raise HTTPException(503, "No database is configured")
-    with sessions() as session, session.begin():
-        yield session
+    with sessions() as session:
+        with session.begin():
+            yield session
+        # Only reached once the commit has happened.
+        for hook in session.info.pop(AFTER_COMMIT, ()):
+            hook()
 
 
 DbSession = Annotated[Session, Depends(get_session, scope="function")]

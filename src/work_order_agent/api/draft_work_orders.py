@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,7 +19,8 @@ from ..models import (
     WorkOrder,
     Workspace,
 )
-from .deps import NO_WORKSPACE, CurrentWorkspace, DbSession
+from ..workspaces import COOKIE
+from .deps import AFTER_COMMIT, NO_WORKSPACE, CurrentWorkspace, DbSession
 from .schemas import DraftWorkOrderIn, DraftWorkOrderOut, Edits, WorkOrderOut
 
 router = APIRouter(prefix="/draft-work-orders", tags=["draft work orders"], responses=NO_WORKSPACE)
@@ -50,10 +51,23 @@ def own_draft(
     return draft
 
 
+def tell_the_agent(request: Request, session: Session) -> None:
+    """Once this decision is saved, let the agent's run for this workspace look again.
+
+    The maintenance API knows nothing about the agent beyond this call: the service
+    registers what to do, and a maintenance system with no agent registers nothing.
+    """
+    on_decision = getattr(request.app.state, "on_decision", None)
+    token = request.cookies.get(COOKIE)
+    if on_decision and token:
+        session.info.setdefault(AFTER_COMMIT, []).append(lambda: on_decision(request.app, token))
+
+
 @router.get("", summary="List the draft work orders")
 def list_drafts(session: DbSession, workspace: CurrentWorkspace) -> list[DraftWorkOrderOut]:
-    """This workspace's draft work orders under its current owner, highest priority score
-    first. Decided drafts stay in the list with their status.
+    """This workspace's draft work orders under its current owner. Drafts that stop a
+    turbine come first, then the highest priority score. Decided drafts stay in the list
+    with their status.
     """
     query = (
         select(DraftWorkOrder)
@@ -61,7 +75,11 @@ def list_drafts(session: DbSession, workspace: CurrentWorkspace) -> list[DraftWo
             DraftWorkOrder.workspace_id == workspace.id,
             DraftWorkOrder.owner_id == workspace.owner_id,
         )
-        .order_by(DraftWorkOrder.priority_score.desc(), DraftWorkOrder.created_at)
+        .order_by(
+            DraftWorkOrder.stop_turbine.desc(),
+            DraftWorkOrder.priority_score.desc(),
+            DraftWorkOrder.created_at,
+        )
     )
     return session.scalars(query).all()
 
@@ -139,6 +157,7 @@ def get_draft(
 )
 def approve_draft(
     draft_work_order_id: uuid.UUID,
+    request: Request,
     session: DbSession,
     workspace: CurrentWorkspace,
     edits: Annotated[Edits | None, Body()] = None,
@@ -153,6 +172,7 @@ def approve_draft(
     draft = own_draft(session, workspace, draft_work_order_id, lock=True)
     if draft.status == REJECTED:
         raise HTTPException(409, "This draft work order was rejected")
+    tell_the_agent(request, session)
     if draft.status == APPROVED:
         return session.scalars(
             select(WorkOrder).where(WorkOrder.draft_work_order_id == draft.id)
@@ -193,7 +213,10 @@ def approve_draft(
     responses=NOT_FOUND | DECIDED,
 )
 def reject_draft(
-    draft_work_order_id: uuid.UUID, session: DbSession, workspace: CurrentWorkspace
+    draft_work_order_id: uuid.UUID,
+    request: Request,
+    session: DbSession,
+    workspace: CurrentWorkspace,
 ) -> DraftWorkOrderOut:
     """The maintenance planner turns the draft work order down. No work order is created.
 
@@ -203,6 +226,7 @@ def reject_draft(
     draft = own_draft(session, workspace, draft_work_order_id, lock=True)
     if draft.status == APPROVED:
         raise HTTPException(409, "This draft work order was approved")
+    tell_the_agent(request, session)
     if draft.status == UNDECIDED:
         draft.status = REJECTED
         session.add(
