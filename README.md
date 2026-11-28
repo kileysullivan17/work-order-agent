@@ -37,6 +37,22 @@ There is no sign-in. `POST /api/workspace` gives each visitor a private copy of 
 
 The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and are skipped when it is unset.
 
+## The page
+
+`/` is the maintenance planner's page: server-rendered HTML with plain forms and no build step.
+
+- It lists the draft work orders in the order the API gives them: those that stop a turbine first, then by priority score.
+- Each one shows its turbine, its inspection findings with their severity levels, the priority score, the operating guidance that forced it if any, and the agent's explanation.
+- The planner approves, edits and approves, or rejects. Only what the planner changed in the form is recorded as an edit.
+- The owner switch shows the same inspection campaign under the other owner's operating guidance.
+- The page carries the dataset credit and says that the inspection findings are invented.
+
+The page keeps no logic of its own about the maintenance data. Every read and every decision goes through the maintenance API with the visitor's workspace cookie, so the page can do only what an API caller holding that cookie can do. The first visit starts a workspace; each visit renews its cookie.
+
+To try it on your own machine over plain HTTP, set `COOKIE_SECURE=false`.
+
+![The page: draft work orders under one owner](docs/page.png)
+
 ## The agent
 
 `POST /api/runs` starts a run for the caller's workspace under its current owner. The run is a LangGraph graph (`src/work_order_agent/agent/`):

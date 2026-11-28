@@ -10,6 +10,7 @@ from .api import router as api_router
 from .api.runs import resume_after_decision
 from .db import make_sessions
 from .settings import get_settings
+from .web import router as web_router
 
 FROM_SETTINGS = "from settings"
 
@@ -41,6 +42,7 @@ def create_app(database_url: str | None = FROM_SETTINGS) -> FastAPI:
         return {"ok": True, "version": app.version}
 
     app.include_router(api_router)
+    app.include_router(web_router)
     return app
 
 

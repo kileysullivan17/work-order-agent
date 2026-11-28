@@ -2,7 +2,7 @@
 #   test:      lint, formatting and the test suite, with a Postgres for the
 #              maintenance API tests.
 #   container: builds the image, starts it with no settings, and checks that
-#              it answers /health. No API key or database is needed.
+#              it answers /health and serves the page. No API key or database is needed.
 
 name: CI
 
@@ -71,3 +71,8 @@ jobs:
           echo "$h" | grep -q '"ok":true' || fail "health not ok: $h"
           [ "$(docker exec woa id -u)" != "0" ] || fail "container runs as root"
           echo "Health: $h"
+          # The page answers too: with no database it says so, and still carries the credit.
+          p=$(curl -s localhost:8080/) || fail "the page did not answer"
+          echo "$p" | grep -q "No database is configured" || fail "the page did not render"
+          echo "$p" | grep -q "zenodo.22662930" || fail "the page lacks the dataset credit"
+          docker exec woa test -f /app/data/severity_levels.json || fail "severity levels missing"

@@ -1,0 +1,295 @@
+"""The web page at /: what the maintenance planner sees and does, through the test client.
+
+The page is server-rendered HTML with plain forms. The grouping model is a fake.
+"""
+
+import html
+import re
+
+import pytest
+from agent.fakes import FakeModel, by_turbine
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, select
+
+from work_order_agent.app import create_app
+from work_order_agent.models import Approval, ExampleRun, WorkOrder
+from work_order_agent.workspaces import COOKIE
+
+from .conftest import BASE_URL, create_draft
+
+CREDIT = (
+    "Clerc, A., &amp; Lingkan, E. (2026). Hill of Towie wind farm open dataset "
+    "(Version 2.1.0). Zenodo. https://doi.org/10.5281/zenodo.22662930. Released by RES on "
+    "behalf of TRIG, CC BY 4.0. Derived figures computed by Kiley Sullivan."
+)
+
+
+@pytest.fixture(autouse=True)
+def service(app):
+    before = (app.state.grouping_model, app.state.tracer, app.state.daily_run_cap)
+    app.state.grouping_model = FakeModel(by_turbine)
+    app.state.tracer = None
+    app.state.daily_run_cap = 1_000_000
+    yield app
+    app.state.grouping_model, app.state.tracer, app.state.daily_run_cap = before
+
+
+@pytest.fixture
+def visitor(app) -> TestClient:
+    return TestClient(app, base_url=BASE_URL, follow_redirects=True)
+
+
+@pytest.fixture
+def page(visitor) -> TestClient:
+    """A planner who has opened the page once, so holds a workspace cookie."""
+    assert visitor.get("/").status_code == 200
+    return visitor
+
+
+def text_of(markup: str) -> str:
+    """The page as a reader sees it: no tags, entities decoded, whitespace collapsed."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+def card(markup: str, draft_id: str) -> str:
+    """The markup of one draft work order."""
+    start = markup.index(f'id="draft-{draft_id}"')
+    end = markup.find('id="draft-', start + 1)
+    return markup[start : end if end != -1 else markup.index("</main>")]
+
+
+def drafts(client) -> list[dict]:
+    return client.get("/api/draft-work-orders").json()
+
+
+def test_the_first_visit_starts_a_workspace_and_shows_the_campaign(visitor):
+    r = visitor.get("/")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/html")
+    assert visitor.cookies.get(COOKIE)
+    assert visitor.get("/api/workspace").json()["owner_id"] == "owner-a"
+
+    seen = text_of(r.text)
+    assert "3 inspection findings" in seen
+    assert "No draft work orders yet" in seen
+    assert 'action="/run"' in r.text
+
+
+def test_the_page_carries_the_credit_and_says_the_findings_are_invented(page):
+    r = page.get("/")
+    assert CREDIT in r.text
+    seen = text_of(r.text)
+    assert "The inspection findings are invented" in seen
+    assert "They do not cause the lost production measured on these turbines" in seen
+
+
+def test_each_visit_renews_the_cookie_and_keeps_the_workspace(page):
+    token = page.cookies.get(COOKIE)
+    r = page.get("/")
+    assert COOKIE in r.headers.get("set-cookie", "")
+    assert page.cookies.get(COOKIE) == token
+
+
+def test_starting_a_run_lists_the_drafts_in_the_order_the_api_gives(page):
+    r = page.post("/run")
+    assert r.status_code == 200  # redirected back to the page
+    listed = drafts(page)
+    assert [d["finding_ids"] for d in listed] == [["F03"], ["F01", "F02"]]
+
+    positions = [r.text.index(f'id="draft-{d["id"]}"') for d in listed]
+    assert positions == sorted(positions)
+
+    stop = text_of(card(r.text, listed[0]["id"]))
+    assert "T02" in stop
+    assert "F03" in stop
+    assert "Severity level 5" in stop
+    assert "Stop the turbine" in stop
+    assert listed[0]["forced_by"] in stop
+    assert f"{listed[0]['priority_score']:g}" in stop
+
+    grouped = card(r.text, listed[1]["id"])
+    seen = text_of(grouped)
+    assert "T01" in seen
+    assert "F01" in seen and "F02" in seen
+    assert "Invented test finding one." in seen
+    assert listed[1]["explanation"] in seen
+    assert "Stop the turbine" not in seen
+    assert f'action="/drafts/{listed[1]["id"]}/approve"' in grouped
+    assert f'action="/drafts/{listed[1]["id"]}/reject"' in grouped
+    assert "No draft work orders yet" not in text_of(r.text)
+
+
+def test_the_repair_by_date_is_shown_against_the_inspection_date(page):
+    page.post("/run")
+    listed = drafts(page)
+    # Owner A, level 4: repair within 100 days of the inspection on 4 May 2026.
+    seen = text_of(card(page.get("/").text, listed[1]["id"]))
+    assert "Repair within 100 days of the inspection" in seen
+    assert "12 August 2026" in seen
+
+
+def test_approving_on_the_page_creates_the_work_order(page, db):
+    page.post("/run")
+    first, second = drafts(page)
+    r = page.post(f"/drafts/{first['id']}/approve")
+    assert r.status_code == 200
+    assert [d["status"] for d in drafts(page)] == ["approved", "undecided"]
+    orders = page.get("/api/work-orders").json()
+    assert [o["draft_work_order_id"] for o in orders] == [first["id"]]
+
+    decided = card(r.text, first["id"])
+    assert "Approved" in text_of(decided)
+    assert "/approve" not in decided and "/reject" not in decided
+    assert f'action="/drafts/{second["id"]}/approve"' in r.text
+
+    approval = db.scalar(select(Approval).where(Approval.draft_work_order_id == first["id"]))
+    assert approval.actor == "planner"
+    assert approval.edits is None
+
+
+def test_approving_with_edits_records_only_what_the_planner_changed(page, db):
+    page.post("/run")
+    draft = drafts(page)[1]
+    form = {
+        "title": "Repair both blade findings in one visit",
+        "description": draft["explanation"],  # left as it was
+        "repair_by": draft["repair_by"],  # left as it was
+    }
+    r = page.post(f"/drafts/{draft['id']}/approve", data=form)
+    assert r.status_code == 200
+
+    order = db.scalar(select(WorkOrder).where(WorkOrder.draft_work_order_id == draft["id"]))
+    assert order.title == "Repair both blade findings in one visit"
+    assert order.description == draft["explanation"]
+    approval = db.scalar(select(Approval).where(Approval.draft_work_order_id == draft["id"]))
+    assert approval.edits == {"title": "Repair both blade findings in one visit"}
+    assert "Repair both blade findings in one visit" in text_of(card(r.text, draft["id"]))
+
+
+def test_an_edit_the_api_refuses_changes_nothing_and_says_so(page):
+    page.post("/run")
+    draft = drafts(page)[1]
+    r = page.post(f"/drafts/{draft['id']}/approve", data={"repair_by": "not a date"})
+    assert r.status_code == 200
+    assert "could not be saved" in text_of(r.text)
+    assert drafts(page)[1]["status"] == "undecided"
+
+
+def test_rejecting_on_the_page_creates_no_work_order(page):
+    page.post("/run")
+    first, _ = drafts(page)
+    r = page.post(f"/drafts/{first['id']}/reject")
+    assert r.status_code == 200
+    assert drafts(page)[0]["status"] == "rejected"
+    assert page.get("/api/work-orders").json() == []
+    assert "Rejected" in text_of(card(r.text, first["id"]))
+
+
+def test_deciding_every_draft_completes_the_run(page):
+    page.post("/run")
+    first, second = drafts(page)
+    page.post(f"/drafts/{first['id']}/approve")
+    r = page.post(f"/drafts/{second['id']}/reject")
+    assert page.get("/api/runs/current").json()["status"] == "complete"
+    assert "Every draft work order is decided" in text_of(r.text)
+
+
+def test_another_workspaces_draft_cannot_be_decided_from_the_page(page, other_planner):
+    theirs = create_draft(other_planner)
+    for action in ("approve", "reject"):
+        r = page.post(f"/drafts/{theirs['id']}/{action}")
+        assert r.status_code == 200
+        assert "no longer in this workspace" in text_of(r.text)
+    assert other_planner.get(f"/api/draft-work-orders/{theirs['id']}").json()["status"] == (
+        "undecided"
+    )
+    assert other_planner.get("/api/work-orders").json() == []
+
+
+def test_a_decision_with_no_workspace_cookie_is_refused(app):
+    stranger = TestClient(app, base_url=BASE_URL, follow_redirects=False)
+    r = stranger.post("/drafts/00000000-0000-0000-0000-000000000000/approve")
+    assert r.status_code == 401
+    assert COOKIE not in r.headers.get("set-cookie", "")
+
+
+def test_switching_the_owner_shows_that_owners_guidance_and_drafts(page):
+    page.post("/run")
+    before = text_of(page.get("/").text)
+    assert "Operating guidance of Owner A" in before
+
+    r = page.post("/owner", data={"owner_id": "owner-b"})
+    assert r.status_code == 200
+    assert page.get("/api/workspace").json()["owner_id"] == "owner-b"
+    seen = text_of(r.text)
+    assert "Operating guidance of Owner B" in seen
+    assert "No draft work orders yet" in seen
+    assert 'id="draft-' not in r.text
+
+    # Owner B stops the turbine at level 4 as well, so F02 is forced too.
+    page.post("/run")
+    assert [d["stop_turbine"] for d in drafts(page)] == [True, True, False]
+
+
+def test_an_owner_that_does_not_exist_is_not_chosen(page):
+    r = page.post("/owner", data={"owner_id": "nobody"})
+    assert r.status_code == 200
+    assert page.get("/api/workspace").json()["owner_id"] == "owner-a"
+
+
+def test_past_the_days_limit_with_no_example_the_page_says_so(page, app, db):
+    db.execute(delete(ExampleRun))  # other tests' runs stored one
+    db.commit()
+    app.state.daily_run_cap = 0
+    r = page.post("/run")
+    assert r.status_code == 200
+    assert "Today's limit on new runs is reached" in text_of(r.text)
+    assert drafts(page) == []
+
+
+def test_a_run_from_the_stored_example_says_so(page, app, other_planner):
+    assert other_planner.post("/api/runs").status_code == 201  # stores the example
+    app.state.daily_run_cap = 0
+    r = page.post("/run")
+    assert page.get("/api/runs/current").json()["grouping"] == "example"
+    assert "stored example run" in text_of(r.text)
+    assert len(drafts(page)) == 2
+
+
+def test_a_run_that_falls_back_says_the_findings_are_ungrouped(page, app):
+    app.state.grouping_model = None
+    r = page.post("/run")
+    assert page.get("/api/runs/current").json()["grouping"] == "ungrouped"
+    assert "Grouping failed" in text_of(r.text)
+    assert len(drafts(page)) == 3
+
+
+def test_what_the_model_wrote_is_shown_as_text_never_as_markup(page):
+    create_draft(
+        page,
+        title="<script>alert(1)</script>",
+        explanation='<img src=x onerror="alert(2)"> and so on',
+    )
+    r = page.get("/")
+    assert "<script>alert(1)</script>" not in r.text
+    assert "<img src=x" not in r.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in r.text
+
+
+def test_the_severity_wording_is_marked_as_a_draft_until_it_is_approved(page):
+    seen = text_of(page.get("/").text)
+    assert "Critical" in seen
+    assert "Draft wording" in seen
+
+
+def test_with_no_database_the_page_says_so():
+    client = TestClient(create_app(database_url=None), base_url=BASE_URL)
+    r = client.get("/")
+    assert r.status_code == 503
+    assert r.headers["content-type"].startswith("text/html")
+    assert "No database is configured" in text_of(r.text)
+
+
+def test_the_page_routes_stay_out_of_the_api_documentation(app):
+    paths = TestClient(app, base_url=BASE_URL).get("/openapi.json").json()["paths"]
+    assert not [p for p in paths if not p.startswith(("/api/", "/health"))]
