@@ -39,7 +39,7 @@ The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and
 
 ## Data
 
-The inspection findings are invented and do not cause the measured lost production. `docs/campaign-placement.md` shows which turbine each one sits on and why.
+The inspection findings are invented and do not cause the measured lost production. `docs/campaign-placement.md` shows which turbine each one sits on and why. `docs/priority-score.md` proposes the priority score that orders them, with worked examples and the whole campaign in order.
 
 - `data/campaign.json`: one inspection campaign of 30 inspection findings.
 - `data/severity_levels.json`: the wording of the five severity levels. It is marked `draft` until Kiley approves it.

@@ -161,7 +161,7 @@ def test_unknown_path_is_404_json():
 **Files:** Create `agent/graph.py`, `agent/nodes.py`, `agent/prompts.py`, `agent/tracing.py`, `api/runs.py`, `tests/agent/`.
 
 **Interfaces:**
-- Consumes: `MaintenanceClient`, `priority_score`, `apply_guidance`.
+- Consumes: `MaintenanceClient`, `score_findings` (which calls `priority_score`; see Task 5's pull request), `apply_guidance`.
 - Produces: `build_graph(client, model, checkpointer) -> CompiledGraph` with nodes `load, score, apply_guidance, group_and_explain, validate, save_drafts, await_planner`; `POST /api/runs` starts a run for the workspace; planner decisions resume it.
 
 - [ ] Tests with a fake model: Review Focus 2 and 5; the run stops at the interrupt with drafts saved and no approvals; forced drafts exist even when the model call fails; the model's input contains scores but the saved order always equals the code's order.
