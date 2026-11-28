@@ -53,6 +53,7 @@
 
   .empty { background: var(--sheet); border: 1px solid var(--line); padding: 28px; }
   .empty p { margin: 0 0 16px; max-width: 58ch; }
+  .empty { margin: 0 0 16px; }
   .wait { color: var(--quiet); font-size: 0.92rem; margin: 12px 0 0 !important; }
 
   button, .button {
@@ -180,16 +181,24 @@
     </p>
   {% endif %}
 
-  {% if run and run.status == "running" %}
+  {% if run_state == "working" %}
     <div class="empty">
       <p>The agent is working in this workspace. <a href="/">Reload</a> in a moment.</p>
     </div>
-  {% elif not cards %}
+  {% elif can_start %}
     <div class="empty">
-      <h2>No draft work orders yet under {{ owner_name }}</h2>
-      <p>The agent will score the {{ finding_count }} inspection findings, apply this owner's operating guidance, and group what is left into draft work orders for you to decide.</p>
+      {% if run_state == "failed" %}
+        <h2>The run failed part way</h2>
+        <p>Nothing is lost. Start it again and the agent drafts work orders for the inspection findings that have none yet.</p>
+      {% elif run_state == "cut_off" %}
+        <h2>The run was cut off</h2>
+        <p>It did not finish. Start it again and the agent drafts work orders for the inspection findings that have none yet.</p>
+      {% else %}
+        <h2>No draft work orders yet under {{ owner_name }}</h2>
+        <p>The agent will score the {{ finding_count }} inspection findings, apply this owner's operating guidance, and group what is left into draft work orders for you to decide.</p>
+      {% endif %}
       <form method="post" action="/run" data-slow>
-        <button type="submit">{{ "Start the run again" if run and run.status == "failed" else "Draft the work orders" }}</button>
+        <button type="submit">{{ "Draft the work orders" if run_state == "none" else "Start the run again" }}</button>
         <p class="wait" hidden>The agent is working. This takes about half a minute; the page reloads when it is done.</p>
       </form>
     </div>

@@ -4,7 +4,9 @@ The page is server-rendered HTML with plain forms. The grouping model is a fake.
 """
 
 import html
+import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from agent.fakes import FakeModel, by_turbine
@@ -12,8 +14,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from work_order_agent.app import create_app
-from work_order_agent.models import Approval, ExampleRun, WorkOrder
-from work_order_agent.workspaces import COOKIE
+from work_order_agent.models import Approval, ExampleRun, Run, WorkOrder, Workspace
+from work_order_agent.web import view
+from work_order_agent.workspaces import COOKIE, hash_token
 
 from .conftest import BASE_URL, create_draft
 
@@ -276,10 +279,95 @@ def test_what_the_model_wrote_is_shown_as_text_never_as_markup(page):
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in r.text
 
 
-def test_the_severity_wording_is_marked_as_a_draft_until_it_is_approved(page):
+def levels_file(tmp_path, status: str):
+    path = tmp_path / "severity_levels.json"
+    levels = [{"severity_level": 5, "name": "Critical", "wording": "Stop."}]
+    path.write_text(json.dumps({"status": status, "levels": levels}))
+    return path
+
+
+def test_the_severity_wording_is_marked_as_a_draft_until_it_is_approved(
+    page, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(view, "SEVERITY_LEVELS", levels_file(tmp_path, "draft"))
     seen = text_of(page.get("/").text)
-    assert "Critical" in seen
+    assert "Severity level 5, Critical" in seen
     assert "Draft wording" in seen
+
+    monkeypatch.setattr(view, "SEVERITY_LEVELS", levels_file(tmp_path, "approved"))
+    seen = text_of(page.get("/").text)
+    assert "Severity level 5, Critical" in seen
+    assert "Draft wording" not in seen
+
+
+def test_without_the_severity_file_the_levels_are_shown_by_number(page, tmp_path, monkeypatch):
+    monkeypatch.setattr(view, "SEVERITY_LEVELS", tmp_path / "missing.json")
+    r = page.get("/")
+    assert r.status_code == 200
+    seen = text_of(r.text)
+    assert "Severity level 5" in seen
+    assert "Critical" not in seen and "Draft wording" not in seen
+
+
+def run_of(db, client) -> Run:
+    token_hash = hash_token(client.cookies.get(COOKIE))
+    workspace = db.scalar(select(Workspace).where(Workspace.token_hash == token_hash))
+    db.expire_all()
+    return db.scalar(select(Run).where(Run.workspace_id == workspace.id))
+
+
+def test_a_run_under_way_shows_no_start_button(page, db):
+    token_hash = hash_token(page.cookies.get(COOKIE))
+    workspace = db.scalar(select(Workspace).where(Workspace.token_hash == token_hash))
+    db.add(
+        Run(
+            workspace_id=workspace.id,
+            owner_id="owner-a",
+            status="running",
+            started_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+    r = page.get("/")
+    assert "The agent is working" in text_of(r.text)
+    assert 'action="/run"' not in r.text
+
+
+def test_a_run_that_was_cut_off_can_be_started_again_from_the_page(page, db):
+    token_hash = hash_token(page.cookies.get(COOKIE))
+    workspace = db.scalar(select(Workspace).where(Workspace.token_hash == token_hash))
+    db.add(
+        Run(
+            workspace_id=workspace.id,
+            owner_id="owner-a",
+            status="running",
+            started_at=datetime.now(UTC) - timedelta(minutes=30),
+        )
+    )
+    db.commit()
+    r = page.get("/")
+    assert "The run was cut off" in text_of(r.text)
+    assert 'action="/run"' in r.text
+
+    page.post("/run")
+    assert run_of(db, page).status == "awaiting_planner"
+    assert len(drafts(page)) == 2
+
+
+def test_a_failed_run_that_saved_some_drafts_can_be_started_again_from_the_page(page, db):
+    page.post("/run")
+    run = run_of(db, page)
+    run.status = "failed"
+    db.commit()
+
+    r = page.get("/")  # no notice in the address: the page itself says the run failed
+    assert "The run failed part way" in text_of(r.text)
+    assert 'action="/run"' in r.text
+    assert 'id="draft-' in r.text
+
+    page.post("/run")
+    assert run_of(db, page).status == "awaiting_planner"
+    assert 'action="/run"' not in page.get("/").text
 
 
 def test_with_no_database_the_page_says_so():

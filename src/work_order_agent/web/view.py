@@ -4,8 +4,10 @@ Nothing here orders the draft work orders: they are shown in the order the API l
 """
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
+
+from ..api.runs import STALE_AFTER
 
 # Beside src/ in the repository and in the container (the Dockerfile copies it there).
 SEVERITY_LEVELS = Path(__file__).parents[3] / "data" / "severity_levels.json"
@@ -19,7 +21,7 @@ CREDIT = (
 NOTICES = {
     "limit": "Today's limit on new runs is reached, and no example run is stored for this "
     "owner yet. Try again tomorrow.",
-    "failed": "The run failed part way. Nothing is lost: start it again.",
+    "failed": "The run failed part way. Nothing is lost: start it again below.",
     "busy": "A run is in progress, so the owner cannot be switched yet. Try again when it "
     "has stopped.",
     "gone": "That draft work order is no longer in this workspace.",
@@ -40,16 +42,28 @@ def long_date(day: date) -> str:
     return f"{day.day} {day:%B %Y}"
 
 
-def severity_levels(path: Path = SEVERITY_LEVELS) -> dict:
-    """Names and wording of the five severity levels; empty if the file is not there."""
+def severity_levels(path: Path | None = None) -> dict:
+    """Names and wording of the five severity levels; empty if the file is not usable."""
     try:
-        stored = json.loads(path.read_text())
-    except (OSError, ValueError):
+        stored = json.loads((path or SEVERITY_LEVELS).read_text())
+        levels = {int(level["severity_level"]): level for level in stored["levels"]}
+        return {"draft": stored.get("status") != "approved", "levels": levels}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"draft": False, "levels": {}}
-    return {
-        "draft": stored.get("status") != "approved",
-        "levels": {level["severity_level"]: level for level in stored.get("levels", [])},
-    }
+
+
+def run_state(run: dict | None, now: datetime) -> str:
+    """Where the run stands, as the page needs to know it.
+
+    A run still marked running after the API's limit was cut off (a request that timed
+    out, a restart), and the API lets it be started again; so must the page.
+    """
+    if run is None:
+        return "none"
+    if run["status"] == "running":
+        age = now - datetime.fromisoformat(run["started_at"])
+        return "cut_off" if age > STALE_AFTER else "working"
+    return run["status"]
 
 
 def requirement(level: dict) -> str:
@@ -107,6 +121,7 @@ def build(*, workspace, guidance, findings, turbines, drafts, work_orders, run) 
             }
         )
 
+    state = run_state(run, datetime.now(UTC))
     count = {s: sum(c["status"] == s for c in cards) for s in ("undecided", "approved", "rejected")}
     owners = {o["id"]: o["name"] for o in workspace["owners"]}
     return {
@@ -130,6 +145,10 @@ def build(*, workspace, guidance, findings, turbines, drafts, work_orders, run) 
         "count": count,
         "all_decided": bool(cards) and count["undecided"] == 0,
         "run": run,
+        "run_state": state,
+        # The run can be started when there is none and nothing is drafted, or when the
+        # last one failed or was cut off; a restart works round what is already drafted.
+        "can_start": state in ("failed", "cut_off") or (state == "none" and not cards),
         "grouping_note": GROUPING_NOTES.get((run or {}).get("grouping")),
         "credit": CREDIT,
     }
