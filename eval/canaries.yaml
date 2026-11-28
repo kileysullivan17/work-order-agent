@@ -1,0 +1,14 @@
+# Grader canaries: run before the main evaluation. See canaries.py.
+#   eval/run.sh canaries
+description: Work-order agent grader canaries
+
+# The echo provider returns the prompt unchanged, so each canary's prepared
+# explanation and data reach the grader exactly as written.
+prompts:
+  - "{{canned | safe}}"
+
+providers:
+  - id: echo
+    label: canary
+
+tests: file://canaries.py:generate_tests
