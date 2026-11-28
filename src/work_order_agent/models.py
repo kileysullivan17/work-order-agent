@@ -10,6 +10,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -22,6 +23,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 UNDECIDED, APPROVED, REJECTED = "undecided", "approved", "rejected"
 PLANNER = "planner"
+RUNNING, AWAITING_PLANNER, COMPLETE, FAILED = "running", "awaiting_planner", "complete", "failed"
 
 SEVERITY_CHECK = "severity_level BETWEEN 1 AND 5"
 
@@ -219,3 +221,50 @@ class Approval(Base):
     edits: Mapped[dict | None] = mapped_column(JSONB)
     actor: Mapped[str]
     decided_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Run(Base):
+    """One run of the agent: at most one for a workspace under each owner.
+
+    Its ID is also the thread LangGraph keeps the run's state under.
+    """
+
+    __tablename__ = "runs"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ('{RUNNING}', '{AWAITING_PLANNER}', '{COMPLETE}', '{FAILED}')",
+            name="runs_status",
+        ),
+        UniqueConstraint("workspace_id", "owner_id", name="one_run_per_workspace_per_owner"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    owner_id: Mapped[str] = mapped_column(ForeignKey("owners.id"))
+    status: Mapped[str] = mapped_column(server_default=RUNNING)
+    # How the findings were grouped: model, example, ungrouped or none. Empty until saved.
+    grouping: Mapped[str | None]
+    started_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class RunDay(Base):
+    """How many runs asked the model on one day, across every workspace: the daily cap."""
+
+    __tablename__ = "run_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    started: Mapped[int]
+
+
+class ExampleRun(Base):
+    """The groups of the last run the model grouped for an owner. Served in place of a new
+    model call once the daily cap is reached. Sample data only: nothing about a visitor.
+    """
+
+    __tablename__ = "example_runs"
+
+    owner_id: Mapped[str] = mapped_column(
+        ForeignKey("owners.id", ondelete="CASCADE"), primary_key=True
+    )
+    groups: Mapped[list] = mapped_column(JSONB)
+    stored_at: Mapped[datetime] = mapped_column(server_default=func.now())

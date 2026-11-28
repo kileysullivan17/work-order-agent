@@ -27,6 +27,17 @@ def test_drafts_are_listed_by_priority_score_highest_first(planner):
     assert listed == [high["id"], mid["id"], low["id"]]
 
 
+def test_drafts_that_stop_a_turbine_are_listed_first_whatever_their_score(planner):
+    # Kiley's decision of 2026-11-27: stops first, then by priority score.
+    high = create_draft(planner, finding_ids=["F02"], priority_score=90.0)
+    stop = create_draft(
+        planner, turbine_id="T02", finding_ids=["F03"], priority_score=55.0, stop_turbine=True
+    )
+    low = create_draft(planner, finding_ids=["F01"], priority_score=10.0)
+    listed = [d["id"] for d in planner.get("/api/draft-work-orders").json()]
+    assert listed == [stop["id"], high["id"], low["id"]]
+
+
 def test_a_draft_must_name_findings_that_exist_on_its_turbine(planner):
     cases = [
         draft_body(finding_ids=["F01", "F99"]),  # no such finding
@@ -84,6 +95,12 @@ def test_drafts_belong_to_the_owner_they_were_made_under(planner):
 
 
 def test_the_migrations_build_exactly_the_tables_the_models_describe(engine):
+    def ours(obj, name, type_, reflected, compare_to) -> bool:
+        # LangGraph's checkpointer makes and upgrades its own checkpoint tables.
+        table = name if type_ == "table" else getattr(getattr(obj, "table", None), "name", "")
+        return not (table or "").startswith("checkpoint")
+
     with engine.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        context = MigrationContext.configure(conn, opts={"include_object": ours})
+        diff = compare_metadata(context, Base.metadata)
     assert diff == []

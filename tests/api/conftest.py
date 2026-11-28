@@ -121,7 +121,11 @@ def engine(database_url):
 
 @pytest.fixture(scope="session")
 def app(engine, database_url):
-    return create_app(database_url=database_url)
+    app = create_app(database_url=database_url)
+    # Whatever keys are in .env, no test calls a real model or sends a real trace.
+    app.state.grouping_model = None
+    app.state.tracer = None
+    return app
 
 
 @pytest.fixture

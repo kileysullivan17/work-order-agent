@@ -4,7 +4,10 @@ from importlib.metadata import version
 
 from fastapi import FastAPI
 
+from .agent.graph import make_model
+from .agent.tracing import make_tracer
 from .api import router as api_router
+from .api.runs import resume_after_decision
 from .db import make_sessions
 from .settings import get_settings
 
@@ -13,15 +16,24 @@ FROM_SETTINGS = "from settings"
 
 def create_app(database_url: str | None = FROM_SETTINGS) -> FastAPI:
     """Build the service. With no database it still starts; the API answers 503."""
+    settings = get_settings()
     if database_url == FROM_SETTINGS:
-        database_url = get_settings().database_url
+        database_url = settings.database_url
 
     app = FastAPI(
         title="Inspection-to-work-order agent",
         summary="Maintenance API and agent that drafts work orders for a planner to approve.",
         version=version("work-order-agent"),
     )
+    app.state.database_url = database_url
     app.state.sessions = make_sessions(database_url) if database_url else None
+    # The agent. With no API key there is no model, and runs fall back to code alone.
+    app.state.grouping_model = make_model(settings)
+    app.state.tracer = make_tracer(settings)
+    app.state.daily_run_cap = settings.daily_run_cap
+    app.state.checkpoints_ready = False
+    # A planner decision saved through the maintenance API resumes the agent's run.
+    app.state.on_decision = resume_after_decision
 
     @app.get("/health", tags=["service"], summary="Check the service")
     def health() -> dict:

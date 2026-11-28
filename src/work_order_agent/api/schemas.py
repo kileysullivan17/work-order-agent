@@ -122,3 +122,19 @@ class WorkspaceOut(BaseModel):
 
 class OwnerChoice(BaseModel):
     owner_id: str
+
+
+class RunOut(Out):
+    id: uuid.UUID
+    owner_id: str = Field(description="The owner whose operating guidance the run applied.")
+    status: Literal["running", "awaiting_planner", "complete", "failed"] = Field(
+        description="awaiting_planner: draft work orders are saved and at least one is "
+        "undecided. complete: the maintenance planner has decided every one."
+    )
+    grouping: Literal["model", "example", "ungrouped", "none"] | None = Field(
+        description="How the inspection findings were grouped. model: by the grouping model. "
+        "example: the day's limit on new runs was reached, so the groups of a stored example "
+        "run were used. ungrouped: grouping failed and each finding stands alone. "
+        "none: the operating guidance left nothing to group."
+    )
+    started_at: datetime

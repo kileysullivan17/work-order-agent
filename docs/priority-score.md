@@ -1,6 +1,6 @@
 # The priority score
 
-**Status: proposed.** The formula below is in the code and the tests, but the judgment on it is Kiley's, at this pull request. The numbers that would change are two constants in `src/work_order_agent/scoring.py`.
+**Status: accepted.** Kiley judged the formula at its pull request on 2026-11-27 and kept it as proposed: standing, not the raw percentage, and no threshold on small lost-production figures for now. The numbers that would change are two constants in `src/work_order_agent/scoring.py`.
 
 The priority score is a number calculated from an inspection finding's severity level and its turbine's lost production. It decides the order in which the maintenance planner sees findings. It is calculated in code. The model is shown scores as facts and never sets or changes one.
 
@@ -102,7 +102,7 @@ Tests check both tables above, the points and the comparison table below against
 - **The score is relative to this farm.** The same finding on the same turbine would score differently if the other turbines' figures changed. Scores from two farms, or two assessed periods, cannot be compared.
 - **Lost production is the turbine's, not the finding's.** Every finding on a turbine gets the same production points. The score makes no claim that a finding causes the lost production.
 - **Operating guidance is separate.** The score is the same under both owners. Whether a finding stops the turbine, and its repair-by date, come from the owner's operating guidance in `src/work_order_agent/guidance.py`, applied after scoring.
-- **A stop under one owner is not always near the top.** South Owner stops the turbine at level 4 as well as level 5. Three level 3 findings (F07, F08 and F02, at 58 to 59) come before three of those level 4 stops (F04, F19 and F20, at 55). Whether a draft work order that stops a turbine should be listed first whatever its score is not decided here.
+- **A stop under one owner is not always near the top.** South Owner stops the turbine at level 4 as well as level 5. Three level 3 findings (F07, F08 and F02, at 58 to 59) come before three of those level 4 stops (F04, F19 and F20, at 55). Kiley decided on 2026-11-27 that draft work orders that stop a turbine are listed first, then the rest by priority score. The score itself is unchanged; the list order is applied where drafts are listed.
 
 ## The alternative
 

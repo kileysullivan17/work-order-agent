@@ -25,6 +25,8 @@ EXPECTED = {
     ("get", "/api/workspace"),
     ("post", "/api/workspace"),
     ("put", "/api/workspace/owner"),
+    ("post", "/api/runs"),
+    ("get", "/api/runs/current"),
 }
 
 

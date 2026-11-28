@@ -18,6 +18,15 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     grouping_model: str = "claude-haiku-5-5"
     grader_model: str = "claude-sonnet-5-5"
+    # Without a key no model is called: forced drafts are still made, and every other
+    # inspection finding gets a draft of its own, flagged ungrouped.
+    anthropic_api_key: str | None = None
+    # Tracing is off unless both Langfuse keys are set.
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_base_url: str | None = None
+    # Runs that may ask the model in one day (UTC), across every workspace.
+    daily_run_cap: int = 50
     port: int = 8080
 
 
