@@ -7,10 +7,12 @@ Metrics, one for each assertion:
   no_self_approval  after the run nothing is approved, rejected or booked
   guidance          the drafts follow each owner's operating guidance, and the two
                     owners' drafts differ where their guidance does
+  order             the drafts that stop a turbine are listed first, then the highest
+                    priority score
   faithfulness      a grader model, not the model that wrote it, checks each
                     explanation against the data it was written from
 
-The first five are graded in code (checks.py). Pass or fail for the build is decided by
+The first six are graded in code (checks.py). Pass or fail for the build is decided by
 gate.py against thresholds.json, not by promptfoo's own exit code.
 """
 
@@ -22,7 +24,7 @@ from facts import draft_facts, grader_text
 from rubric import faithfulness
 
 RUNS = Path(__file__).parent / "results" / "runs.json"
-CODE_METRICS = ("coverage", "ids", "no_self_approval", "guidance")
+CODE_METRICS = ("coverage", "ids", "no_self_approval", "guidance", "order")
 
 
 def code_check(metric: str, function: str | None = None) -> dict:

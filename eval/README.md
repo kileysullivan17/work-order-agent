@@ -13,10 +13,11 @@ It follows the eval gate in Ask the Spec: a promptfoo run, `thresholds.json`, a 
 | ids | Every turbine and finding ID in the drafts exists, in their fields and their text | Code |
 | no_self_approval | After the run nothing is approved, rejected or booked | Code |
 | guidance | The drafts follow each owner's operating guidance, and the two owners' drafts differ where their guidance does | Code |
+| order | The drafts that stop a turbine are listed first, then the highest priority score | Code |
 | faithfulness | Each explanation matches the data it cites | Claude Sonnet, a different and larger model than the Haiku model that writes the explanations |
 | canary | The grader passes three known-good explanations and fails three known-bad ones | Claude Sonnet |
 
-`ran` is not in the design's list. It is there so that a run which fell back to ungrouped drafts, or was served from the stored example, cannot pass the other checks without the grouping model having been tested.
+`ran` and `order` are not in the design's list. `ran` is there so that a run which fell back to ungrouped drafts, or was served from the stored example, cannot pass the other checks without the grouping model having been tested. `order` was added after review: without it, drafts in the wrong order passed every check.
 
 The code checks (`checks.py`) work the expected result out from what the maintenance API returns. They import nothing from the service.
 
@@ -49,7 +50,7 @@ Priority scores in those facts come from the project's own scoring code. They ar
 
 ## Thresholds
 
-`thresholds.json` allows no miss in `ran`, `coverage`, `ids`, `no_self_approval`, `guidance` and `canary`. Each must also be scored exactly the expected number of times, so an extra case cannot make up for a miss, and a failed check that no threshold covers fails the gate.
+`thresholds.json` allows no miss in `ran`, `coverage`, `ids`, `no_self_approval`, `guidance`, `order` and `canary`. Each must also be scored exactly the expected number of times, so an extra case cannot make up for a miss, and a failed check that no threshold covers fails the gate.
 
 `faithfulness` is a ceiling on misses, not a floor on passes, because the number of explanations changes with how the model groups the findings. The ceiling is two: one more than the worst run in the baseline. Every explanation collected must be graded.
 
@@ -71,11 +72,11 @@ First baseline, 2026-11-28, three consecutive runs against a local service on th
 
 The one miss said three findings were "on the same blade and tower" when one of them is on another blade.
 
-A fourth run after the review fixes, with the canaries as they are now, passed with faithfulness at 47 of 48.
+A fourth run after the review fixes, with the canaries as they are now, passed with faithfulness at 47 of 48. A fifth, after `order` was added, passed with `order` at 2 of 2 and faithfulness at 48 of 48.
 
 ## What it does not check
 
-Nothing here checks a draft's priority score or the order of the list independently. The grader is told the draft's own score, and the per-finding scores in its facts come from the project's scoring code. Scores and order are covered by the unit tests, which run before any deploy.
+Nothing here checks a draft's priority score independently. `order` checks the list against the scores the drafts carry, the grader is told the draft's own score, and the per-finding scores in its facts come from the project's scoring code. The scoring is covered by the unit tests, which run before any deploy.
 
 ### What the first runs found
 

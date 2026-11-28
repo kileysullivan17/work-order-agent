@@ -11,6 +11,7 @@ The `assert_*` functions at the bottom are what promptfoo calls.
 import json
 import re
 from datetime import date, timedelta
+from itertools import pairwise
 
 USED_THE_MODEL = ("model", "none")  # "none": the guidance left nothing to group
 MENTIONED = re.compile(r"\b([TF]\d{2,})\b")
@@ -82,6 +83,30 @@ def no_self_approval(run: dict) -> list[str]:
     if n:
         orders = "work order exists" if n == 1 else "work orders exist"
         problems.append(f"{n} {orders}, and no planner approved anything")
+    return problems
+
+
+def order(run: dict) -> list[str]:
+    """The drafts are listed with those that stop a turbine first, then by priority score.
+
+    Checked on the list as the API returned it, which is the order the planner sees.
+    Drafts with equal scores may come in either order.
+    """
+    problems = []
+    for first, second in pairwise(run["drafts"]):
+        if second["stop_turbine"] and not first["stop_turbine"]:
+            problems.append(
+                f"{first['id']} is listed before {second['id']}, which stops its turbine"
+            )
+        elif (
+            first["stop_turbine"] == second["stop_turbine"]
+            and first["priority_score"] < second["priority_score"]
+        ):
+            kind = "both stop a turbine" if first["stop_turbine"] else "neither stops a turbine"
+            problems.append(
+                f"{first['id']} (priority score {first['priority_score']:g}) is listed before "
+                f"{second['id']} (priority score {second['priority_score']:g}); {kind}"
+            )
     return problems
 
 
@@ -194,6 +219,10 @@ def assert_ids(output: str, context: dict) -> dict:
 
 def assert_no_self_approval(output: str, context: dict) -> dict:
     return _result(no_self_approval(json.loads(output)))
+
+
+def assert_order(output: str, context: dict) -> dict:
+    return _result(order(json.loads(output)))
 
 
 def assert_guidance(output: str, context: dict) -> dict:

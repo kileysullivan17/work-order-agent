@@ -14,7 +14,7 @@ def test_each_run_is_checked_in_code_and_each_explanation_goes_to_the_grader():
     tests = cases.generate_tests([a_run(), stopping_at_4()])
     by_id = {t["vars"]["id"]: t for t in tests}
 
-    code = ["ran", "coverage", "ids", "no_self_approval", "guidance"]
+    code = ["ran", "coverage", "ids", "no_self_approval", "guidance", "order"]
     assert metrics(by_id["run owner-a"]) == code
     assert metrics(by_id["run owner-b"]) == code
     assert json.loads(by_id["run owner-a"]["vars"]["canned"])["owner_id"] == "owner-a"

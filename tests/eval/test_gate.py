@@ -137,7 +137,7 @@ def test_main_prints_the_report_writes_the_job_summary_and_sets_the_exit_code(
 
 def test_the_committed_thresholds_allow_no_miss_except_in_faithfulness():
     thresholds = json.loads(gate.THRESHOLDS.read_text())
-    for metric in ("ran", "coverage", "ids", "no_self_approval", "guidance", "canary"):
+    for metric in ("ran", "coverage", "ids", "no_self_approval", "guidance", "order", "canary"):
         assert thresholds[metric]["min"] == thresholds[metric]["of"], metric
     assert thresholds["canary"]["of"] == 6
     assert 0 <= thresholds["faithfulness"]["max_misses"] <= 3

@@ -87,8 +87,9 @@ def stopping_at_4() -> dict:
 
 def test_a_sound_run_passes_every_check():
     run = a_run()
-    for check in (checks.ran, checks.coverage, checks.ids, checks.no_self_approval):
+    for check in (checks.ran, checks.coverage, checks.ids, checks.no_self_approval, checks.order):
         assert check(run) == [], check.__name__
+    assert checks.order(stopping_at_4()) == []
     assert checks.guidance(run) == []
     assert checks.guidance(stopping_at_4()) == []
     assert checks.guidance_differs([run, stopping_at_4()]) == []
@@ -125,6 +126,36 @@ def test_ids_reads_the_titles_and_explanations_too():
         "d2 mentions F45, which is not an inspection finding",
         "d2 mentions T30, which is not a turbine",
     ]
+
+
+def test_order_puts_stops_first_and_then_the_highest_priority_score():
+    # A stop listed after a draft that keeps the turbine running, whatever the scores.
+    run = a_run()
+    run["drafts"].reverse()
+    assert checks.order(run) == ["d2 is listed before d1, which stops its turbine"]
+
+    # A stop outranks a higher score.
+    run = a_run()
+    run["drafts"][1]["priority_score"] = 95.0
+    assert checks.order(run) == []
+
+    # Among the stops, and among the rest, the highest score comes first.
+    run = stopping_at_4()
+    run["drafts"][1]["priority_score"] = 88.0
+    assert checks.order(run) == [
+        "d1 (priority score 80) is listed before d3 (priority score 88); both stop a turbine"
+    ]
+
+    run = a_run()
+    run["drafts"].append({**run["drafts"][1], "id": "d4", "priority_score": 61.5})
+    assert checks.order(run) == [
+        "d2 (priority score 61) is listed before d4 (priority score 61.5); neither stops a turbine"
+    ]
+
+    # Equal scores may come in either order.
+    run = a_run()
+    run["drafts"].append({**run["drafts"][1], "id": "d4"})
+    assert checks.order(run) == []
 
 
 def test_no_self_approval_fails_on_any_decision_or_work_order_after_a_run():
