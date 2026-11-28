@@ -33,7 +33,7 @@ The result is rounded to one decimal place and lies between 10 and 100.
 - **Severity level counts most.** A level 5 on a turbine that lost nothing (80) comes before a level 1 on the turbine that lost the most (30).
 - **Lost production can move a finding past one severity level, not two.** The steps from level 1 to level 4 are 15 points each and lost production is worth up to 20. So a level 3 on one of the turbines losing the most comes before a level 4 on a turbine losing nothing, but a level 2 never does.
 - **Nothing comes before a level 5.** Level 5 means the turbine should stop. The most a level 4 can score is 75, and the least a level 5 can score is 80.
-- **Standing, not the raw percentage.** Lost production on this farm runs from −1.52% to 3.02%, and 19 of the 21 turbines are under 1.1%. A formula using the percentage itself would give nearly every turbine almost no production points, and severity level alone would set the order. Standing spreads the turbines evenly, so lost production still changes the order. The comparison is under "The alternative" below.
+- **Standing, not the raw percentage.** Lost production on this farm runs from −1.52% to 3.02%, and 19 of the 21 turbines are under 1.1%. A formula using the percentage itself would give most turbines few production points (T01, third from the top, would get 7 of the 20), and severity level would set nearly all of the order. Standing spaces the turbines that lost production one place apart, so lost production still changes the order. The seven turbines that lost nothing all stand at 0.00. The comparison is under "The alternative" below.
 
 ## Worked examples
 
@@ -94,14 +94,15 @@ Highest score first. Equal scores are ordered by severity level, highest first, 
 | 29 | F29 | T13 | 1 | 0.01 | 0.35 | 17.0 |
 | 30 | F21 | T16 | 1 | 0.00 | 0.00 | 10.0 |
 
-A test checks this table against the code, so it cannot drift from the formula.
+Tests check both tables above, the points and the comparison table below against the code, so those cannot drift from the formula. The sentences around them are not checked.
 
 ## Limits
 
-- **Standing counts places, not size.** The step from 0.95% to 0.97% moves a turbine up as far as the step from 2.09% to 3.02%. Small differences near zero are within the noise of the lost-production method, yet they still earn points (T13, above).
+- **Standing counts places, not size.** The step from 0.97% to 1.07% (T14 to T01) moves a turbine up one place, exactly as far as the step from 2.09% to 3.02% (T08 to T11). Small differences near zero are within the noise of the lost-production method, yet they still earn points (T13, above).
 - **The score is relative to this farm.** The same finding on the same turbine would score differently if the other turbines' figures changed. Scores from two farms, or two assessed periods, cannot be compared.
 - **Lost production is the turbine's, not the finding's.** Every finding on a turbine gets the same production points. The score makes no claim that a finding causes the lost production.
 - **Operating guidance is separate.** The score is the same under both owners. Whether a finding stops the turbine, and its repair-by date, come from the owner's operating guidance in `src/work_order_agent/guidance.py`, applied after scoring.
+- **A stop under one owner is not always near the top.** South Owner stops the turbine at level 4 as well as level 5. Three level 3 findings (F07, F08 and F02, at 58 to 59) come before three of those level 4 stops (F04, F19 and F20, at 55). Whether a draft work order that stops a turbine should be listed first whatever its score is not decided here.
 
 ## The alternative
 
@@ -109,12 +110,12 @@ The simpler formula uses the percentage itself: `severity points + 20 × (lost p
 
 On this campaign the two formulas agree on the first three places and the last. They differ in between. Counting pairs of findings where the one with the lower severity level comes first:
 
-| Formula | Pairs where lost production overrides severity level |
-| --- | --- |
-| Standing (proposed) | 28 |
-| Raw percentage | 11 |
+| Formula | Pairs where lost production overrides severity level | Turbines whose findings come before a higher severity level |
+| --- | --- | --- |
+| Standing (proposed) | 28 | T11, T08, T01, T14 |
+| Raw percentage | 11 | T11 |
 
-With the raw percentage, only T08 and T11 lose enough to lift a finding past the next severity level. With standing, the five or so turbines losing the most can. If severity level should give way less often, lower the 20 production points, or switch to the raw percentage.
+With the raw percentage, only T11 loses enough to lift a finding past the next severity level: T08, second from the top, would get 13.9 points, under the 15-point step. With standing, the four turbines losing the most can. If severity level should give way less often, lower the 20 production points, or switch to the raw percentage.
 
 ## Data credit
 

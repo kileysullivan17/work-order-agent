@@ -224,3 +224,49 @@ def test_the_doc_states_the_points_the_code_uses():
     assert f"{PRODUCTION_POINTS} × standing" in text
     assert "invented" in text and "do not cause the measured lost production" in text
     assert "Hill of Towie wind farm open dataset" in text
+
+
+def raw_percentage_order(scored):
+    """The alternative of docs/priority-score.md: points for the percentage itself, to 3%."""
+
+    def score(s):
+        return round(SEVERITY_POINTS[s.severity_level] + 20 * min(max(s.lost_pct, 0), 3) / 3, 1)
+
+    return sorted(scored, key=lambda s: (-score(s), -s.severity_level, s.finding_id))
+
+
+def overrides(order) -> tuple[int, list[str]]:
+    """Pairs where the finding with the lower severity level comes first, and the turbines
+    those findings are on, the one with the most lost production first."""
+    pairs = [
+        (first, later)
+        for place, first in enumerate(order)
+        for later in order[place + 1 :]
+        if first.severity_level < later.severity_level
+    ]
+    lifting = {first.turbine_id: first.lost_pct for first, _ in pairs}
+    return len(pairs), sorted(lifting, key=lambda t: -lifting[t])
+
+
+def test_the_doc_compares_the_two_formulas_with_the_figures_the_code_gives():
+    scored = score_findings(findings(), turbines())
+    expected = []
+    for name, order in (
+        ("Standing (proposed)", scored),
+        ("Raw percentage", raw_percentage_order(scored)),
+    ):
+        pairs, lifting = overrides(order)
+        expected.append([name, str(pairs), ", ".join(lifting)])
+    assert doc_rows("The alternative") == expected
+    assert expected[0][1:] == ["28", "T11, T08, T01, T14"]
+    assert expected[1][1:] == ["11", "T11"]
+
+
+def test_one_place_is_worth_the_same_whatever_the_size_of_the_step():
+    # The first limit in the doc: 0.97 to 1.07 percent counts as much as 2.09 to 3.02.
+    def step(low, high):
+        return round(production_standing(high, farm()) - production_standing(low, farm()), 2)
+
+    assert step(0.97, 1.07) == step(2.09, 3.02) == 0.05
+    text = DOC.read_text()
+    assert "from 0.97% to 1.07%" in text and "from 2.09% to 3.02%" in text
