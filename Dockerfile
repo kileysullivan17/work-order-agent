@@ -25,6 +25,8 @@ RUN uv sync --frozen --no-install-project
 
 COPY README.md ./
 COPY src ./src
+# The page shows the names and wording of the severity levels.
+COPY data/severity_levels.json ./data/severity_levels.json
 RUN uv sync --frozen
 
 # Run as an unprivileged user.

@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft work orders: Hill of Towie inspection campaign</title>
+<style>
+  :root {
+    --mist: #eef1ef;
+    --sheet: #ffffff;
+    --ink: #14252b;
+    --quiet: #56676d;
+    --line: #cbd3d0;
+    --sea: #0c5a60;
+    --sea-deep: #083f44;
+    --stop: #b3261e;
+    --done: #2e6b3f;
+    --s1: #8fa3a8; --s2: #5f8f95; --s3: #c79a2b; --s4: #d2691e; --s5: #b3261e;
+    --narrow: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+    --body: "Avenir Next", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--mist); color: var(--ink);
+    font: 16px/1.5 var(--body);
+  }
+  a { color: var(--sea); }
+  :focus-visible { outline: 3px solid var(--s3); outline-offset: 2px; }
+
+  .top { background: var(--ink); color: #fff; }
+  .top-in, .cols, .foot { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  .top-in { padding-top: 28px; padding-bottom: 26px; }
+  .where { margin: 0 0 6px; color: #b9c6c9; font-size: 0.95rem; }
+  h1 { margin: 0; font: 600 2.6rem/1.05 var(--narrow); letter-spacing: 0.005em; }
+  .lede { margin: 10px 0 0; max-width: 62ch; color: #dde5e6; }
+  .invented {
+    background: #fff7dc; border-bottom: 1px solid #e3d08a; color: #3f3508;
+  }
+  .invented p { max-width: 1180px; margin: 0 auto; padding: 10px 24px; font-size: 0.95rem; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 32px; padding-top: 28px; padding-bottom: 48px; align-items: start; }
+  main { min-width: 0; }
+  h2 { font: 600 1.35rem/1.2 var(--narrow); margin: 0 0 10px; }
+
+  .notice, .note {
+    margin: 0 0 16px; padding: 12px 16px; background: var(--sheet);
+    border: 1px solid var(--line); border-left: 6px solid var(--s3);
+  }
+  .notice { border-left-color: var(--stop); font-weight: 600; }
+  .tally { margin: 0 0 18px; color: var(--quiet); }
+  .tally strong { color: var(--ink); }
+
+  .empty { background: var(--sheet); border: 1px solid var(--line); padding: 28px; }
+  .empty p { margin: 0 0 16px; max-width: 58ch; }
+  .empty { margin: 0 0 16px; }
+  .wait { color: var(--quiet); font-size: 0.92rem; margin: 12px 0 0 !important; }
+
+  button, .button {
+    font: 600 1rem/1 var(--body); padding: 11px 18px; border-radius: 3px; cursor: pointer;
+    border: 2px solid var(--sea); background: var(--sea); color: #fff;
+  }
+  button:hover { background: var(--sea-deep); border-color: var(--sea-deep); }
+  button.plain { background: transparent; color: var(--sea); }
+  button.plain:hover { background: #e2ecec; }
+  button.turn-down { background: transparent; color: var(--stop); border-color: var(--stop); }
+  button.turn-down:hover { background: #f8e6e4; }
+  button[disabled] { opacity: 0.6; cursor: progress; }
+
+  .order {
+    display: grid; grid-template-columns: 116px minmax(0, 1fr);
+    background: var(--sheet); border: 1px solid var(--line); margin: 0 0 14px;
+    scroll-margin-top: 16px;
+  }
+  .order.stop { border-left: 8px solid var(--stop); }
+  .gutter { padding: 18px 14px; border-right: 1px solid var(--line); background: #f6f8f7; }
+  .turbine { font: 700 2.1rem/1 var(--narrow); margin: 0; }
+  .score { font: 600 1.7rem/1 var(--narrow); margin: 18px 0 0; }
+  .gutter small { display: block; color: var(--quiet); font-size: 0.78rem; line-height: 1.25; margin-top: 3px; }
+  .sheet { padding: 18px 20px 20px; min-width: 0; }
+  .sheet h3 { margin: 0 0 6px; font: 600 1.3rem/1.25 var(--narrow); overflow-wrap: anywhere; }
+  .rule { margin: 0 0 10px; color: var(--stop); font-weight: 600; }
+  .rule span { display: block; font-weight: 400; color: var(--ink); }
+  .flag { margin: 0 0 10px; color: var(--quiet); font-size: 0.92rem; }
+
+  .findings { list-style: none; margin: 12px 0; padding: 0; border-top: 1px solid var(--line); }
+  .findings li { display: grid; grid-template-columns: 52px 150px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .fid { font: 700 1rem/1.5 var(--narrow); }
+  .level { font-size: 0.86rem; line-height: 1.3; }
+  .pips { display: flex; gap: 3px; margin: 5px 0 4px; }
+  .pips i { width: 14px; height: 8px; background: #dfe5e3; }
+  .l1 i:nth-child(-n+1) { background: var(--s1); }
+  .l2 i:nth-child(-n+2) { background: var(--s2); }
+  .l3 i:nth-child(-n+3) { background: var(--s3); }
+  .l4 i:nth-child(-n+4) { background: var(--s4); }
+  .l5 i:nth-child(-n+5) { background: var(--s5); }
+  .what { margin: 0; overflow-wrap: anywhere; }
+  .what b { font-weight: 600; }
+
+  .why { margin: 12px 0; max-width: 72ch; overflow-wrap: anywhere; white-space: pre-line; }
+  .by { margin: 0 0 14px; font-weight: 600; }
+  .acts { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .acts form { margin: 0; }
+  details.edit { flex: 1 1 100%; }
+  details.edit summary { cursor: pointer; color: var(--sea); font-weight: 600; padding: 6px 0; width: fit-content; }
+  details.edit form { margin-top: 8px; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); background: #f6f8f7; }
+  label { display: grid; gap: 4px; font-weight: 600; font-size: 0.92rem; }
+  input[type=text], input[type=date], textarea {
+    font: 1rem/1.4 var(--body); padding: 8px 10px; border: 1px solid #8b9a9e; border-radius: 3px;
+    background: #fff; color: var(--ink); width: 100%;
+  }
+  input[type=date] { max-width: 220px; }
+  textarea { min-height: 8.5em; resize: vertical; }
+  .hint { font-weight: 400; color: var(--quiet); }
+
+  .order.decided .gutter, .order.decided .sheet { opacity: 0.78; }
+  .verdict { margin: 0; font-weight: 700; }
+  .verdict.approved { color: var(--done); }
+  .verdict.rejected { color: var(--quiet); }
+
+  aside section { background: var(--sheet); border: 1px solid var(--line); padding: 18px; margin: 0 0 16px; }
+  aside p { margin: 0 0 10px; font-size: 0.92rem; }
+  .owners { display: grid; gap: 8px; }
+  .owners button { width: 100%; text-align: left; }
+  .owners button[aria-pressed=true] { cursor: default; }
+  .scale { list-style: none; margin: 0; padding: 0; }
+  .scale li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
+  .scale .name { font: 600 1.05rem/1.2 var(--narrow); }
+  .scale .meaning { color: var(--quiet); margin: 2px 0 4px; }
+  .scale .must { margin: 0; }
+  .scale .must.halt { color: var(--stop); font-weight: 600; }
+  .draft-wording { color: var(--quiet); font-size: 0.82rem; margin: 10px 0 0; }
+
+  .foot { padding-bottom: 40px; color: var(--quiet); font-size: 0.86rem; }
+  .foot p { max-width: 90ch; margin: 0 0 8px; }
+
+  @media (max-width: 900px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    h1 { font-size: 2.1rem; }
+  }
+  @media (max-width: 560px) {
+    .top-in, .cols, .foot, .invented p { padding-left: 16px; padding-right: 16px; }
+    .order { grid-template-columns: minmax(0, 1fr); }
+    .gutter { display: flex; gap: 20px; align-items: baseline; border-right: 0; border-bottom: 1px solid var(--line); }
+    .score { margin: 0; }
+    .findings li { grid-template-columns: 44px minmax(0, 1fr); }
+    .findings .what { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <p class="where">Hill of Towie wind farm{% if inspected %}, inspected on {{ inspected }}{% endif %}</p>
+    <h1>Draft work orders</h1>
+    {% if not no_database %}
+    <p class="lede">{{ finding_count }} inspection findings on {{ turbine_count }} turbines. The agent drafts the work orders and code sets their order. Nothing is booked until you approve it.</p>
+    {% endif %}
+  </div>
+</header>
+<div class="invented">
+  <p>The inspection findings are invented for this demonstration. They do not cause the lost production measured on these turbines, which comes from the open dataset.</p>
+</div>
+
+{% if no_database %}
+<div class="cols"><main>
+  <p class="notice">No database is configured, so there is nothing to show. Set DATABASE_URL and start the service again.</p>
+</main></div>
+{% else %}
+<div class="cols">
+<main>
+  {% if notice %}<p class="notice" role="alert">{{ notice }}</p>{% endif %}
+  {% if grouping_note %}<p class="note">{{ grouping_note }}</p>{% endif %}
+
+  {% if cards %}
+    <p class="tally">
+      <strong>{{ cards|length }} draft work order{{ "" if cards|length == 1 else "s" }}</strong> under {{ owner_name }}:
+      {{ count.undecided }} undecided, {{ count.approved }} approved, {{ count.rejected }} rejected.
+      {% if all_decided %}<strong>Every draft work order is decided.</strong>{% endif %}
+      Those that stop a turbine come first, then the highest priority score.
+    </p>
+  {% endif %}
+
+  {% if run_state == "working" %}
+    <div class="empty">
+      <p>The agent is working in this workspace. <a href="/">Reload</a> in a moment.</p>
+    </div>
+  {% elif can_start %}
+    <div class="empty">
+      {% if run_state == "failed" %}
+        <h2>The run failed part way</h2>
+        <p>Nothing is lost. Start it again and the agent drafts work orders for the inspection findings that have none yet.</p>
+      {% elif run_state == "cut_off" %}
+        <h2>The run was cut off</h2>
+        <p>It did not finish. Start it again and the agent drafts work orders for the inspection findings that have none yet.</p>
+      {% else %}
+        <h2>No draft work orders yet under {{ owner_name }}</h2>
+        <p>The agent will score the {{ finding_count }} inspection findings, apply this owner's operating guidance, and group what is left into draft work orders for you to decide.</p>
+      {% endif %}
+      <form method="post" action="/run" data-slow>
+        <button type="submit">{{ "Draft the work orders" if run_state == "none" else "Start the run again" }}</button>
+        <p class="wait" hidden>The agent is working. This takes about half a minute; the page reloads when it is done.</p>
+      </form>
+    </div>
+  {% endif %}
+
+  {% for card in cards %}
+  <article class="order{{ ' stop' if card.stop_turbine }}{{ ' decided' if card.status != 'undecided' }}" id="draft-{{ card.id }}">
+    <div class="gutter">
+      <p class="turbine">{{ card.turbine_id }}</p>
+      {% if card.lost_pct is not none %}<small>{% if card.lost_pct > 0 %}{{ card.lost_pct }}% lost production on this turbine{% else %}no lost production on this turbine{% endif %}</small>{% endif %}
+      <p class="score">{{ card.score }}</p>
+      <small>priority score</small>
+    </div>
+    <div class="sheet">
+      <h3>{{ card.title }}</h3>
+      {% if card.stop_turbine %}
+        <p class="rule">Stop the turbine{% if card.forced_by %}<span>{{ card.forced_by }}</span>{% endif %}</p>
+      {% elif card.forced_by %}
+        <p class="rule"><span>{{ card.forced_by }}</span></p>
+      {% endif %}
+      {% if card.ungrouped %}<p class="flag">Not grouped: this inspection finding stands alone.</p>{% endif %}
+
+      <ul class="findings">
+        {% for f in card.findings %}
+        <li>
+          <span class="fid">{{ f.id }}</span>
+          <span class="level">
+            <span class="pips l{{ f.severity_level }}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            Severity level {{ f.severity_level }}{% if f.severity_name %}, {{ f.severity_name }}{% endif %}
+          </span>
+          <p class="what"><b>{{ f.location }}.</b> {{ f.description }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+
+      <p class="why">{{ card.explanation }}</p>
+      <p class="by">{{ card.repair_line }}</p>
+
+      {% if card.status == "undecided" %}
+      <div class="acts">
+        <form method="post" action="/drafts/{{ card.id }}/approve"><button type="submit">Approve</button></form>
+        <form method="post" action="/drafts/{{ card.id }}/reject"><button type="submit" class="turn-down">Reject</button></form>
+        <details class="edit">
+          <summary>Edit, then approve</summary>
+          <form method="post" action="/drafts/{{ card.id }}/approve">
+            <label>Title
+              <input type="text" name="title" value="{{ card.title }}" maxlength="200" required>
+            </label>
+            <label>Description <span class="hint">What the work order will say. It starts as the agent's explanation.</span>
+              <textarea name="description" required>{{ card.explanation }}</textarea>
+            </label>
+            <label>Repair by <span class="hint">Leave empty to keep the draft's date.</span>
+              <input type="date" name="repair_by" value="{{ card.repair_by }}">
+            </label>
+            <div><button type="submit">Approve with these edits</button></div>
+          </form>
+        </details>
+      </div>
+      {% elif card.status == "approved" %}
+        <p class="verdict approved">Approved. A work order is created.</p>
+      {% else %}
+        <p class="verdict rejected">Rejected. No work order is created.</p>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</main>
+
+<aside>
+  <section>
+    <h2>Owner</h2>
+    <p>The same inspection campaign, under each owner's operating guidance. Both owners are invented.</p>
+    <form method="post" action="/owner" class="owners">
+      {% for owner in owners %}
+      <button type="submit" name="owner_id" value="{{ owner.id }}"
+        {% if owner.id == owner_id %}aria-pressed="true"{% else %}aria-pressed="false" class="plain"{% endif %}>{{ owner.name }}</button>
+      {% endfor %}
+    </form>
+  </section>
+  <section>
+    <h2>Operating guidance of {{ owner_name }}</h2>
+    <ol class="scale" reversed>
+      {% for g in guidance %}
+      <li>
+        <span class="pips l{{ g.severity_level }}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="name">Severity level {{ g.severity_level }}{% if g.name %}, {{ g.name }}{% endif %}</span>
+        {% if g.meaning %}<p class="meaning">{{ g.meaning }}</p>{% endif %}
+        <p class="must{{ ' halt' if g.stop_turbine }}">{{ g.requirement }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+    {% if draft_wording %}<p class="draft-wording">Draft wording: the names and descriptions of the severity levels are not final.</p>{% endif %}
+  </section>
+</aside>
+</div>
+{% endif %}
+
+<footer class="foot">
+  <p>Turbine IDs and lost production come from the open dataset: {{ credit }}</p>
+  <p>The inspection findings, the owners and their operating guidance are invented. A priority score is calculated in code from a finding's severity level and its turbine's lost production; no model sets or changes it.</p>
+</footer>
+
+<script>
+  // A run takes about half a minute: say so, and stop a second click.
+  for (const form of document.querySelectorAll("form[data-slow]")) {
+    form.addEventListener("submit", () => {
+      form.querySelector("button").disabled = true;
+      form.querySelector(".wait").hidden = false;
+    });
+  }
+</script>
+</body>
+</html>

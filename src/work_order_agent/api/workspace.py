@@ -25,6 +25,22 @@ def describe(session, workspace) -> WorkspaceOut:
     return WorkspaceOut(owner_id=workspace.owner_id, owners=owners)
 
 
+def set_workspace_cookie(response: Response, token: str) -> None:
+    """Send the workspace cookie, good for another seven days.
+
+    SameSite=Lax keeps it off forms posted from other sites, so only the page's own forms
+    can act in a workspace.
+    """
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=COOKIE_MAX_AGE,
+        httponly=True,
+        secure=get_settings().cookie_secure,
+        samesite="lax",
+    )
+
+
 @router.post(
     "",
     summary="Start a workspace",
@@ -51,14 +67,7 @@ def start_workspace(
         remove_idle_workspaces(session, now)
         workspace, token = create_workspace(session, now)
         response.status_code = 201
-    response.set_cookie(
-        COOKIE,
-        token,
-        max_age=COOKIE_MAX_AGE,
-        httponly=True,
-        secure=get_settings().cookie_secure,
-        samesite="lax",
-    )
+    set_workspace_cookie(response, token)
     return describe(session, workspace)
 
 
