@@ -41,6 +41,7 @@ from ..models import (
     ExampleRun,
     Run,
     RunDay,
+    Workspace,
 )
 from ..workspaces import COOKIE, find_workspace
 from .deps import NO_WORKSPACE, CurrentWorkspace, DbSession
@@ -79,6 +80,44 @@ def within_cap(session: Session, day: date, cap: int) -> bool:
     return session.scalar(counted) is not None
 
 
+def in_progress(run: Run, now: datetime) -> bool:
+    """Whether the run is running now, not cut off some time ago."""
+    return run.status == RUNNING and now - run.started_at <= STALE_AFTER
+
+
+def lock_workspace(session: Session, workspace: Workspace) -> None:
+    """Make starting a run and switching the owner wait for each other.
+
+    A run belongs to the owner it started under, and its drafts are saved under the
+    workspace's owner at that moment, so the owner must not change while it runs.
+    """
+    session.execute(select(Workspace.id).where(Workspace.id == workspace.id).with_for_update())
+    session.refresh(workspace)
+
+
+def undecided_drafts(session: Session, run: Run) -> int:
+    return session.scalar(
+        select(func.count())
+        .select_from(DraftWorkOrder)
+        .where(
+            DraftWorkOrder.workspace_id == run.workspace_id,
+            DraftWorkOrder.owner_id == run.owner_id,
+            DraftWorkOrder.status == UNDECIDED,
+        )
+    )
+
+
+def as_it_stands(session: Session, run: Run) -> Run:
+    """The run with its status brought up to date from the drafts themselves.
+
+    A run waits for the planner only while a draft is undecided. If the resume after the
+    last decision never happened, the drafts still say the run is complete.
+    """
+    if run.status == AWAITING_PLANNER and undecided_drafts(session, run) == 0:
+        run.status = COMPLETE
+    return run
+
+
 def begin(sessions: sessionmaker, token: str | None, cap: int, has_model: bool) -> Begun:
     """Find the caller's run under the current owner, or record a new one as running."""
     now = datetime.now(UTC)
@@ -86,6 +125,7 @@ def begin(sessions: sessionmaker, token: str | None, cap: int, has_model: bool) 
         workspace = find_workspace(session, token, now)
         if workspace is None:
             raise HTTPException(401, "No workspace: POST /api/workspace first")
+        lock_workspace(session, workspace)
         if workspace.owner_id is None:
             raise HTTPException(409, "Choose an owner first: PUT /api/workspace/owner")
         run = session.scalar(
@@ -94,9 +134,9 @@ def begin(sessions: sessionmaker, token: str | None, cap: int, has_model: bool) 
             .with_for_update()
         )
         if run is not None:
-            cut_off = run.status == RUNNING and now - run.started_at > STALE_AFTER
+            cut_off = run.status == RUNNING and not in_progress(run, now)
             if run.status != FAILED and not cut_off:
-                return Begun(RunOut.model_validate(run), new=False)
+                return Begun(RunOut.model_validate(as_it_stands(session, run)), new=False)
             session.delete(run)
             session.flush()
 
@@ -129,15 +169,7 @@ def settle(
         if result is None:
             run.status = FAILED
             return RunOut.model_validate(run)
-        undecided = session.scalar(
-            select(func.count())
-            .select_from(DraftWorkOrder)
-            .where(
-                DraftWorkOrder.workspace_id == run.workspace_id,
-                DraftWorkOrder.owner_id == run.owner_id,
-                DraftWorkOrder.status == UNDECIDED,
-            )
-        )
+        undecided = undecided_drafts(session, run)
         # Two decisions arriving together resume the run twice; the drafts themselves say
         # whether anything is left, whichever resume finishes last.
         waiting = "__interrupt__" in result and undecided > 0
@@ -299,4 +331,4 @@ def current_run(session: DbSession, workspace: CurrentWorkspace) -> RunOut:
     )
     if run is None:
         raise HTTPException(404, "No run has been started under this owner")
-    return run
+    return as_it_stands(session, run)

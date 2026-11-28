@@ -205,14 +205,7 @@ def make_nodes(client, model, tracer=None) -> dict:
     """The graph's nodes, bound to one workspace's client and the grouping model."""
 
     async def save(drafts: list[dict]) -> None:
-        """Save drafts in order, skipping any whose findings are already drafted, so a run
-        started again does not propose the same repair twice.
-        """
-        existing = await client.list_draft_work_orders()
-        drafted = {i for d in existing for i in d["finding_ids"]}
         for draft in drafts:
-            if set(draft["finding_ids"]) <= drafted:
-                continue
             repair_by = draft["repair_by"]
             await client.create_draft_work_order(
                 **draft | {"repair_by": date.fromisoformat(repair_by) if repair_by else None}
@@ -236,8 +229,14 @@ def make_nodes(client, model, tracer=None) -> dict:
         scored = state["scored"]
         by_id = {f["id"]: f for f in state["findings"]}
         owner = state["guidance"]["owner"]["name"]
+        # A finding that already has a draft keeps it: a run started again, after one
+        # that was cut off part way, takes up only what is left.
+        existing = await client.list_draft_work_orders()
+        drafted = {i for d in existing for i in d["finding_ids"]}
         forced = []
         for item in sorted(outcome.forced, key=lambda f: list(scored).index(f.finding_id)):
+            if item.finding_id in drafted:
+                continue
             as_dict = asdict(item) | {
                 "repair_by": item.repair_by.isoformat() if item.repair_by else None
             }
@@ -246,9 +245,9 @@ def make_nodes(client, model, tracer=None) -> dict:
             )
         await save(forced)
         return {
-            "forced": [d["finding_ids"][0] for d in forced],
+            "forced": [f.finding_id for f in outcome.forced],
             "repair_by": {i: day.isoformat() for i, day in outcome.repair_by.items()},
-            "groupable": outcome.groupable,
+            "groupable": [i for i in outcome.groupable if i not in drafted],
         }
 
     async def group_and_explain(state: RunState) -> dict:

@@ -258,3 +258,63 @@ def test_a_trace_holds_nothing_about_the_visitor(app, planner, db):
     workspace = workspace_of(db, planner)
     for private in (planner.cookies.get(COOKIE), str(workspace.id), run["id"]):
         assert private not in traced
+
+
+def test_the_owner_cannot_be_switched_while_a_run_is_in_progress(app, planner):
+    # Review finding: a switch during the model call saved drafts under the other owner.
+    switched = []
+
+    def switches_owner_mid_run(findings):
+        r = planner.put("/api/workspace/owner", json={"owner_id": "owner-b"})
+        switched.append(r.status_code)
+        return by_turbine(findings)
+
+    app.state.grouping_model = FakeModel(switches_owner_mid_run)
+    run = planner.post("/api/runs")
+    assert run.status_code == 201
+    assert switched == [409]
+    assert planner.get("/api/workspace").json()["owner_id"] == "owner-a"
+    assert [d["finding_ids"] for d in drafts(planner)] == [["F03"], ["F01", "F02"]]
+    assert {d["owner_id"] for d in drafts(planner)} == {"owner-a"}
+
+    # Once the run has stopped at the interrupt, the owner can be switched again.
+    assert planner.put("/api/workspace/owner", json={"owner_id": "owner-b"}).status_code == 200
+    assert drafts(planner) == []
+
+
+def test_a_run_works_round_a_finding_that_already_has_a_draft(planner, model):
+    # Review finding: a group overlapping an existing draft failed the run on every start.
+    existing = planner.post(
+        "/api/draft-work-orders",
+        json={
+            "turbine_id": "T01",
+            "finding_ids": ["F01"],
+            "title": "Repair F01",
+            "explanation": "One finding on T01.",
+            "priority_score": 43.0,
+        },
+    ).json()
+    r = planner.post("/api/runs")
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "awaiting_planner"
+    assert [f["id"] for f in model.asked_to_group()] == ["F02"]
+    listed = drafts(planner)
+    assert sorted(i for d in listed for i in d["finding_ids"]) == ["F01", "F02", "F03"]
+    assert existing["id"] in [d["id"] for d in listed]
+
+
+def test_a_run_reads_as_complete_even_when_the_last_resume_failed(planner, monkeypatch):
+    # Review finding: the status stayed awaiting_planner with nothing left to decide.
+    planner.post("/api/runs")
+    forced, grouped = drafts(planner)
+    planner.post(f"/api/draft-work-orders/{forced['id']}/approve")
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("the checkpointer is unreachable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs, "advance", broken)
+        r = planner.post(f"/api/draft-work-orders/{grouped['id']}/reject")
+    assert r.status_code == 200  # the decision is the planner's and is saved regardless
+    assert planner.get("/api/runs/current").json()["status"] == "complete"
+    assert planner.post("/api/runs").json()["status"] == "complete"

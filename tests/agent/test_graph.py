@@ -421,3 +421,28 @@ def test_token_usage_is_added_up_across_attempts():
         "owner-north", answer(duplicated(FakeClient().findings), 100, 10), by_turbine
     )
     assert result["usage"] == {"input_tokens": 1000, "output_tokens": 410}
+
+
+def one_each(findings):
+    return [
+        {"finding_ids": [f["id"]], "title": f"Repair {f['id']}", "explanation": "Alone."}
+        for f in findings
+    ]
+
+
+def test_starting_over_after_a_partial_save_groups_only_what_is_left():
+    # Review finding: a second start whose groups overlapped saved drafts failed every time.
+    client = FakeClient("owner-north")
+    Run(client, FakeModel(by_turbine)).start()
+    kept = [d for d in client.drafts if d["turbine_id"] != "T11"]
+    lost = sorted(i for d in client.drafts if d["turbine_id"] == "T11" for i in d["finding_ids"])
+    client.drafts = kept  # the first run was cut off before T11's draft was saved
+
+    model = FakeModel(one_each)  # and this time the model groups differently
+    graph = build_graph(client, model, InMemorySaver())
+    again = asyncio.run(graph.ainvoke({"example": None}, {"configurable": {"thread_id": "two"}}))
+
+    assert sorted(f["id"] for f in model.asked_to_group()) == lost
+    assert sorted(client.by_finding()) == sorted(f["id"] for f in client.findings)
+    assert len(client.by_finding()) == 30
+    assert len(waiting_for(again)) == len(client.drafts)
