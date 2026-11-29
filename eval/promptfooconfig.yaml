@@ -1,0 +1,24 @@
+# promptfoo evaluation of the work-order agent.
+#   eval/run.sh                                  (a service on localhost:8080)
+#   EVAL_BASE_URL=https://<revision> eval/run.sh
+# Needs ANTHROPIC_API_KEY for the grader model. See eval/README.md.
+#
+# collect.py has already run the agent under each owner against the service and saved
+# what the maintenance API returned. cases.py turns that into the cases here, so the
+# echo provider only hands each recorded run, or each explanation with its data, to
+# the checks.
+
+description: Work-order agent eval gate
+
+prompts:
+  - "{{canned | safe}}"
+
+providers:
+  - id: echo
+    label: work-order-agent
+
+tests: file://cases.py:generate_tests
+
+evaluateOptions:
+  # Grader calls only; keep well under the provider's rate limit.
+  maxConcurrency: 4

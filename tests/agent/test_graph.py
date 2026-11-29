@@ -249,10 +249,39 @@ def test_the_model_is_given_the_scores_but_only_the_findings_it_may_group():
     assert not set(asked) & set(SOUTH_FORCED)
     for finding_id, fact in asked.items():
         assert fact["priority_score"] == scored[finding_id].priority_score
-        assert fact["lost_production_pct"] == scored[finding_id].lost_pct
+        # Lost production belongs to the turbine, so it is not listed under a finding.
+        assert "lost_production_pct" not in fact
         assert fact["repair_by"] == outcome.repair_by[finding_id].isoformat()
     assert "68.0" not in run.model.text()  # F28 is forced; the model never sees it
     assert "59.0" in run.model.text()  # F07, level 3 on T08
+
+
+def test_lost_production_is_given_for_each_turbine_not_for_each_finding():
+    run, _ = started("owner-south")
+    facts = run.model.facts()
+    lost = {t["id"]: t["lost_pct"] for t in run.client.turbines}
+    listed = {f["turbine_id"] for f in facts["findings"]}
+    assert {t["id"] for t in facts["turbines"]} == listed
+    for turbine in facts["turbines"]:
+        assert turbine["lost_production_pct"] == lost[turbine["id"]]
+    assert "never of a finding" in run.model.text()
+
+
+def test_the_model_is_told_which_findings_on_its_turbines_are_already_drafted():
+    # F17 (level 5) stops T19, so only F18 on T19 is left to group. Without being told
+    # about F17 the model has written "the only finding on T19", which is false.
+    run, _ = started("owner-north")
+    facts = run.model.facts()
+    drafted = {f["id"]: f for f in facts["already_drafted"]}
+    assert "F17" in drafted and "F18" not in drafted
+    assert drafted["F17"]["turbine_id"] == "T19"
+    assert drafted["F17"]["severity_level"] == 5
+    assert set(drafted["F17"]) == {"id", "turbine_id", "location", "severity_level"}
+    # Only findings on turbines the model is grouping, and none it may group.
+    listed = {f["turbine_id"] for f in facts["findings"]}
+    assert {f["turbine_id"] for f in facts["already_drafted"]} <= listed
+    assert not set(drafted) & {f["id"] for f in facts["findings"]}
+    assert "only finding on its turbine" in run.model.text()
 
 
 def test_the_saved_order_is_the_codes_whatever_the_model_says():

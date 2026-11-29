@@ -53,6 +53,10 @@ To try it on your own machine over plain HTTP, set `COOKIE_SECURE=false`.
 
 ![The page: draft work orders under one owner](docs/page.png)
 
+## The eval gate
+
+`eval/run.sh` runs the agent under each owner against a running service and decides pass or fail: code checks on the draft work orders, a second model that checks each explanation against its data, and six canaries that test that second model first. See [eval/README.md](eval/README.md) for the metrics, the thresholds and the baseline.
+
 ## The agent
 
 `POST /api/runs` starts a run for the caller's workspace under its current owner. The run is a LangGraph graph (`src/work_order_agent/agent/`):

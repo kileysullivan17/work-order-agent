@@ -266,7 +266,8 @@ def make_nodes(client, model, tracer=None) -> dict:
             }
 
         to_group = [f for f in state["findings"] if f["id"] in groupable]
-        given = facts(to_group, state["scored"], state["repair_by"], state["guidance"])
+        drafted = [f for f in state["findings"] if f["id"] not in groupable]
+        given = facts(to_group, state["scored"], state["repair_by"], state["guidance"], drafted)
         messages = build_messages(given, state.get("errors", [])[:MAX_ERRORS_SHOWN])
         groups, usage, errors = None, {"input_tokens": 0, "output_tokens": 0}, []
         try:

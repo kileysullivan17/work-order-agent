@@ -37,7 +37,7 @@ packages = ["src/work_order_agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "eval"]
 
 [tool.ruff]
 line-length = 100

@@ -113,9 +113,12 @@ class FakeModel:
     def text(self, call: int = -1) -> str:
         return "\n".join(content for _, content in self.inputs[call])
 
-    def asked_to_group(self, call: int = -1) -> list[dict]:
+    def facts(self, call: int = -1) -> dict:
         human = self.inputs[call][1][1]
-        return json.loads(human.split("FACTS\n", 1)[1].split("\nEND FACTS", 1)[0])["findings"]
+        return json.loads(human.split("FACTS\n", 1)[1].split("\nEND FACTS", 1)[0])
+
+    def asked_to_group(self, call: int = -1) -> list[dict]:
+        return self.facts(call)["findings"]
 
     async def ainvoke(self, messages, config=None):
         self.inputs.append(list(messages))

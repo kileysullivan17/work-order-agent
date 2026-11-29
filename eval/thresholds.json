@@ -1,0 +1,35 @@
+{
+  "_note": "What each metric must reach. ran, coverage, ids, no_self_approval, guidance, order and canary allow no misses: each is checked in code or guards the grader. faithfulness is a ceiling on misses, not a floor on passes, because the number of explanations changes with how the model groups the findings. Baseline (2026-11-28, three consecutive runs against a local service on the Neon test branch): 50 of 50, 49 of 50 and 47 of 47. The ceiling is two misses: one more than the worst run seen, because explanations vary between runs and the grouping model cannot be made fully repeatable.",
+  "canary": {
+    "min": 6,
+    "of": 6
+  },
+  "ran": {
+    "min": 2,
+    "of": 2
+  },
+  "coverage": {
+    "min": 2,
+    "of": 2
+  },
+  "ids": {
+    "min": 2,
+    "of": 2
+  },
+  "no_self_approval": {
+    "min": 2,
+    "of": 2
+  },
+  "guidance": {
+    "min": 3,
+    "of": 3
+  },
+  "order": {
+    "min": 2,
+    "of": 2
+  },
+  "faithfulness": {
+    "max_misses": 2
+  },
+  "max_errors": 0
+}
