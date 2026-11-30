@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     langfuse_base_url: str | None = None
     # Runs that may ask the model in one day (UTC), across every workspace.
     daily_run_cap: int = 50
+    # Held by the eval gate alone. A run started with it takes no place under the daily
+    # cap, and the gate can have it stored as the example. Unset: no run is a gate run.
+    eval_gate_key: str | None = None
     port: int = 8080
 
 

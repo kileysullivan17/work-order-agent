@@ -251,7 +251,14 @@ def test_past_the_days_limit_with_no_example_the_page_says_so(page, app, db):
 
 
 def test_a_run_from_the_stored_example_says_so(page, app, other_planner):
-    assert other_planner.post("/api/runs").status_code == 201  # stores the example
+    # Only the eval gate's run can be stored as the example.
+    app.state.eval_gate_key = "the-gate-key-of-this-test"
+    try:
+        gate = {"X-Eval-Gate-Key": app.state.eval_gate_key}
+        run = other_planner.post("/api/runs", headers=gate).json()
+        assert other_planner.post(f"/api/runs/{run['id']}/example", headers=gate).status_code == 204
+    finally:
+        app.state.eval_gate_key = None
     app.state.daily_run_cap = 0
     r = page.post("/run")
     assert page.get("/api/runs/current").json()["grouping"] == "example"

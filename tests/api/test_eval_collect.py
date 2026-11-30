@@ -2,9 +2,14 @@
 
 import checks
 import collect
+import keep
 import pytest
 from agent.fakes import FakeModel, by_turbine
 from fastapi.testclient import TestClient
+from sqlalchemy import delete, func, select
+
+from work_order_agent.app import create_app
+from work_order_agent.models import ExampleRun, RunDay
 
 from .conftest import BASE_URL
 
@@ -49,3 +54,35 @@ def test_a_run_that_cannot_start_is_recorded_with_its_error(app):
             assert checks.ran(run) == [
                 "grouping was 'example': the grouping model's answer was not used"
             ]
+
+
+def test_with_the_gate_key_the_runs_use_no_place_of_the_cap_and_are_kept_only_on_request(app, db):
+    key = "the-gate-key-of-this-test"
+    app.state.eval_gate_key = key
+    try:
+        db.execute(delete(ExampleRun))
+        db.execute(delete(RunDay))
+        db.commit()
+
+        def client():
+            return TestClient(app, base_url=BASE_URL)
+
+        runs = collect.collect(client, gate_key=key)
+        assert [checks.ran(run) for run in runs] == [[], []]
+        assert all(run["run_id"] for run in runs)
+        assert db.scalar(select(func.count()).select_from(RunDay)) == 0
+        assert db.scalar(select(func.count()).select_from(ExampleRun)) == 0
+
+        assert keep.keep(client, runs, key) == ["owner-a", "owner-b"]
+        db.rollback()
+        assert db.scalar(select(func.count()).select_from(ExampleRun)) == 2
+    finally:
+        app.state.eval_gate_key = None
+
+
+def test_keeping_the_runs_reports_a_refusal():
+    def client():
+        return TestClient(create_app(database_url=None), base_url=BASE_URL)
+
+    with pytest.raises(RuntimeError, match="keep the run under owner-a as the example: HTTP"):
+        keep.keep(client, [{"owner_id": "owner-a", "run_id": "x"}], "a-key")
