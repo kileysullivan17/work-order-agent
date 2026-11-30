@@ -10,7 +10,7 @@
 #
 # Against a deployed service EVAL_GATE_KEY must be set: the runs then take no place of
 # visitors' daily cap, and are stored as the example only if the gate passes (step 5,
-# keep). Against localhost it may be left out, and the runs are a visitor's.
+# keep). Against localhost it may be left out; the runs then count as a visitor's.
 #
 # Needs ANTHROPIC_API_KEY in the environment for the grader (it is read from .env here
 # if it is not set, without printing it), Node for promptfoo, and the project's Python.

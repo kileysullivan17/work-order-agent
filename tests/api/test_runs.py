@@ -170,12 +170,12 @@ def test_each_owner_has_its_own_run(planner, model):
     assert len(model.inputs) == 2
 
 
-def test_over_the_daily_cap_a_stored_example_is_served_and_the_run_says_so(app, model, db):
-    app.state.daily_run_cap = asked_today(db) + 1
+def test_over_the_daily_cap_a_stored_example_is_served_and_the_run_says_so(app, model, db, gate):
     first, second = new_planner(app), new_planner(app)
-
-    assert first.post("/api/runs").json()["grouping"] == "model"
-    assert asked_today(db) == app.state.daily_run_cap
+    run = first.post("/api/runs", headers=gate).json()
+    assert run["grouping"] == "model"
+    assert first.post(f"/api/runs/{run['id']}/example", headers=gate).status_code == 204
+    app.state.daily_run_cap = asked_today(db)
 
     r = second.post("/api/runs")
     assert r.status_code == 201
@@ -372,17 +372,12 @@ def test_a_gate_run_becomes_the_stored_example_only_when_it_is_kept(app, model, 
     assert [d["explanation"] for d in drafts(second)] == [d["explanation"] for d in drafts(first)]
 
 
-def test_a_gate_run_that_is_not_kept_leaves_the_stored_example_as_it_was(app, db, gate):
-    run = new_planner(app).post("/api/runs").json()
-    assert run["grouping"] == "model"
-    stored_at = select(ExampleRun.stored_at).where(ExampleRun.owner_id == run["owner_id"])
-    db.rollback()
-    before = db.scalar(stored_at)
-    assert before is not None
+def test_a_visitors_run_never_becomes_the_stored_example(app, model, db):
+    db.execute(delete(ExampleRun))
+    db.commit()
 
-    assert new_planner(app).post("/api/runs", headers=gate).status_code == 201
-    db.rollback()
-    assert db.scalar(stored_at) == before
+    assert new_planner(app).post("/api/runs").json()["grouping"] == "model"
+    assert stored_examples(db) == 0
 
 
 @pytest.mark.parametrize("configured", ["another-key", None])

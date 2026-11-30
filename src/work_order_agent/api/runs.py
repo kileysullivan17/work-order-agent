@@ -8,8 +8,9 @@ stops at the graph's interrupt once the drafts are saved; LangGraph's Postgres
 checkpointer keeps its state until a decision resumes it.
 
 The eval gate starts runs too, before a new revision takes any visitor. It sends a key
-that only it holds. Its runs take no place under the daily cap, which is for visitors,
-and none becomes the stored example unless the gate passes and asks for it to be kept.
+that only it holds. Its runs take no place under the daily cap, which is for visitors.
+The stored example comes from the gate alone: a run of its own that it asks to be kept
+once it has passed. A visitor's run is never stored.
 """
 
 import logging
@@ -187,17 +188,11 @@ def begin(
         return Begun(RunOut.model_validate(run), new=True, example=example)
 
 
-def settle(
-    sessions: sessionmaker,
-    run_id: uuid.UUID,
-    result: dict | None,
-    started: bool,
-    gate: bool = False,
-) -> RunOut | None:
+def settle(sessions: sessionmaker, run_id: uuid.UUID, result: dict | None) -> RunOut | None:
     """Record where the run now stands. `result` is None when it failed.
 
-    A visitor's run that the model grouped becomes the stored example. The eval gate's
-    does not: it is kept only once the gate has passed (see keep_as_example).
+    No run becomes the stored example here. Only a run of the eval gate does, and only
+    once the gate has passed (see keep_as_example).
     """
     with sessions() as session, session.begin():
         run = session.get(Run, run_id, with_for_update=True)
@@ -212,13 +207,7 @@ def settle(
         waiting = "__interrupt__" in result and undecided > 0
         run.status = AWAITING_PLANNER if waiting else COMPLETE
         run.grouping = result.get("grouping", run.grouping)
-        if started and not gate and run.grouping == "model" and result.get("proposal"):
-            store_example(session, run.owner_id, result["proposal"])
         return RunOut.model_validate(run)
-
-
-def store_example(session: Session, owner_id: str, groups: list[dict]) -> None:
-    session.merge(ExampleRun(owner_id=owner_id, groups=groups, stored_at=datetime.now(UTC)))
 
 
 def grouped_by_model(sessions: sessionmaker, run_id: uuid.UUID) -> str:
@@ -234,7 +223,7 @@ def grouped_by_model(sessions: sessionmaker, run_id: uuid.UUID) -> str:
 
 def keep_groups(sessions: sessionmaker, owner_id: str, groups: list[dict]) -> None:
     with sessions() as session, session.begin():
-        store_example(session, owner_id, groups)
+        session.merge(ExampleRun(owner_id=owner_id, groups=groups, stored_at=datetime.now(UTC)))
 
 
 def awaiting_run(sessions: sessionmaker, token: str) -> uuid.UUID | None:
@@ -299,7 +288,7 @@ async def resume_run(app, token: str) -> None:
     if run_id is None:
         return
     result = await advance(app, token, run_id, Command(resume="the planner decided"))
-    await run_in_threadpool(settle, sessions, run_id, result, False)
+    await run_in_threadpool(settle, sessions, run_id, result)
 
 
 def resume_after_decision(app, token: str) -> None:
@@ -364,11 +353,11 @@ async def start_run(
         result = await advance(app, token, begun.run.id, {"example": begun.example})
     except Exception as e:
         log.exception("The run failed")
-        await run_in_threadpool(settle, sessions, begun.run.id, None, True)
+        await run_in_threadpool(settle, sessions, begun.run.id, None)
         raise HTTPException(
             502, "The run failed part way. POST /api/runs to start it again."
         ) from e
-    settled = await run_in_threadpool(settle, sessions, begun.run.id, result, True, gate)
+    settled = await run_in_threadpool(settle, sessions, begun.run.id, result)
     if settled is None:
         raise HTTPException(401, "No workspace: POST /api/workspace first")
     return settled

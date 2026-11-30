@@ -42,9 +42,9 @@ It needs `ANTHROPIC_API_KEY` for the grader, Node for promptfoo (pinned to 0.126
 Against a deployed service the gate sends `EVAL_GATE_KEY` with each run it starts, and `run.sh` refuses to start without it. The service holds the same key. A run started with it:
 
 - takes no place under the daily cap, which is for visitors, and is never served from the stored example;
-- is not stored as the example when it finishes. It is stored only when the gate has passed and `keep.py` asks, so a failed gate run never replaces what visitors are served past the cap.
+- is not stored as the example when it finishes. It is stored only when the gate has passed and `keep.py` asks. No other run is ever stored, a visitor's included, so what visitors are served past the cap always passed the gate.
 
-A key the service does not hold is refused with 403, so the gate cannot run as a visitor without noticing. Against localhost the key may be left out; the runs are then a visitor's.
+A key the service does not hold is refused with 403, so the gate cannot run as a visitor without noticing. Against localhost the key may be left out; the runs then count as a visitor's and no example is stored.
 
 One full run is two runs of the agent plus about 55 grader calls: one for each explanation and six canaries.
 

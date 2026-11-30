@@ -257,8 +257,9 @@ class RunDay(Base):
 
 
 class ExampleRun(Base):
-    """The groups of the last run the model grouped for an owner. Served in place of a new
-    model call once the daily cap is reached. Sample data only: nothing about a visitor.
+    """The groups of the last run under an owner that passed the eval gate. Served in place
+    of a new model call once the daily cap is reached. Sample data only: it comes from the
+    gate's own run, never a visitor's.
     """
 
     __tablename__ = "example_runs"

@@ -3,8 +3,8 @@
     EVAL_BASE_URL=https://<revision-url> EVAL_GATE_KEY=... python eval/keep.py
 
 run.sh calls this only after gate.py has passed, so the example a visitor is served once
-the day's limit is reached always comes from a run that passed the gate or from a
-visitor's own run, never from a gate run that failed.
+the day's limit is reached always comes from a run that passed the gate. The service
+stores no other run.
 """
 
 import json

@@ -3,6 +3,9 @@
 #              maintenance API tests.
 #   container: builds the image, starts it with no settings, and checks that
 #              it answers /health and serves the page. No API key or database is needed.
+#   deploy:    on main only, once both jobs above pass: builds the image with Cloud
+#              Build, deploys a Cloud Run revision that takes no traffic, runs the eval
+#              gate against it, and moves traffic to it only if the gate passes.
 
 name: CI
 
@@ -76,3 +79,127 @@ jobs:
           echo "$p" | grep -q "No database is configured" || fail "the page did not render"
           echo "$p" | grep -q "zenodo.22662930" || fail "the page lacks the dataset credit"
           docker exec woa test -f /app/data/severity_levels.json || fail "severity levels missing"
+
+  # Deploys main to Google Cloud Run. It follows the deploy job in Ask the Spec, with
+  # the eval gate between the deploy and the traffic.
+  #
+  # Sign-in is keyless (Workload Identity Federation, main branch only); see
+  # scripts/gcp-setup.sh for the one-time setup and the three repository variables.
+  # Skipped until those variables exist.
+  #
+  # The new revision is deployed under the tag "candidate" and takes no traffic. The
+  # gate starts its runs there with the gate's key, so they take no place under
+  # visitors' daily cap, and they become the stored example only if the gate passes.
+  # If the gate fails the job fails and visitors stay on the revision they had.
+  #
+  # Public access, approved by the owner (2026-11-30): the Google Cloud organization
+  # blocks granting allUsers, so this one service is made public by turning off Cloud
+  # Run's invoker IAM check, as Ask the Spec does. It serves public sample data only.
+  deploy:
+    needs: [test, container]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+      REGION: us-west1
+      SERVICE: work-order-agent
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build the image with Cloud Build
+        run: |
+          image="$REGION-docker.pkg.dev/$PROJECT/work-order-agent/work-order-agent:${{ github.sha }}"
+          gcloud builds submit . --project="$PROJECT" --tag="$image" \
+            --service-account="projects/$PROJECT/serviceAccounts/$DEPLOY_SA" \
+            --gcs-source-staging-dir="gs://$PROJECT-build/source" \
+            --gcs-log-dir="gs://$PROJECT-build/logs"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Deploy a revision that takes no traffic
+        run: |
+          # The very first deploy has no earlier revision to keep the traffic on.
+          no_traffic=--no-traffic
+          gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" >/dev/null 2>&1 || no_traffic=
+          gcloud run deploy "$SERVICE" --project="$PROJECT" --region="$REGION" --image="$IMAGE" \
+            $no_traffic --tag=candidate \
+            --service-account="woa-runtime@$PROJECT.iam.gserviceaccount.com" \
+            --no-invoker-iam-check --port=8080 --timeout=300 \
+            --cpu=1 --memory=512Mi --concurrency=20 --min-instances=0 --max-instances=2 --cpu-boost \
+            --set-env-vars=DAILY_RUN_CAP=50,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com \
+            --set-secrets=ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest,LANGFUSE_PUBLIC_KEY=LANGFUSE_PUBLIC_KEY:latest,LANGFUSE_SECRET_KEY=LANGFUSE_SECRET_KEY:latest,EVAL_GATE_KEY=EVAL_GATE_KEY:latest \
+            --quiet
+          candidate="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json |
+            jq -r '.status.traffic[] | select(.tag == "candidate") | .url')"
+          [ -n "$candidate" ] || { echo "::error::The candidate revision has no URL"; exit 1; }
+          echo "CANDIDATE_URL=$candidate" >> "$GITHUB_ENV"
+          code=$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$candidate/health" || true)
+          [ "$code" = 200 ] || { echo "::error::GET /health on the candidate returned HTTP $code. 403 means the service is not public; 5xx means it failed to start (see its Cloud Run logs)."; exit 1; }
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: uv sync --frozen
+
+      - name: Eval gate against the candidate
+        run: |
+          ANTHROPIC_API_KEY="$(gcloud secrets versions access latest --secret=ANTHROPIC_API_KEY --project="$PROJECT")"
+          echo "::add-mask::$ANTHROPIC_API_KEY"
+          EVAL_GATE_KEY="$(gcloud secrets versions access latest --secret=EVAL_GATE_KEY --project="$PROJECT")"
+          echo "::add-mask::$EVAL_GATE_KEY"
+          export ANTHROPIC_API_KEY EVAL_GATE_KEY EVAL_BASE_URL="$CANDIDATE_URL"
+          echo "Evaluating $EVAL_BASE_URL"
+          eval/run.sh
+
+      - name: Move traffic to the new revision
+        run: |
+          gcloud run services update-traffic "$SERVICE" --project="$PROJECT" --region="$REGION" --to-latest --quiet
+          url="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(status.url)')"
+          echo "URL=$url" >> "$GITHUB_ENV"
+
+      - name: Check the live service
+        run: |
+          set -e
+          code=$(curl -s -o /tmp/health.json -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$URL/health" || true)
+          h=$(cat /tmp/health.json 2>/dev/null || true)
+          [ "$code" = 200 ] || { echo "::error::GET /health returned HTTP $code. Body: $h"; exit 1; }
+          echo "$h" | grep -q '"ok":true' || { echo "::error::health not ok: $h"; exit 1; }
+          p=$(curl -s "$URL/")
+          echo "$p" | grep -q "zenodo.22662930" || { echo "::error::the page lacks the dataset credit"; exit 1; }
+          if echo "$p" | grep -q "No database is configured"; then echo "::error::the service has no database"; exit 1; fi
+          # Nobody without a workspace may approve anything.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/api/draft-work-orders/00000000-0000-4000-8000-000000000000/approve")
+          [ "$code" = 401 ] || { echo "::error::an approval with no workspace cookie returned HTTP $code, not 401"; exit 1; }
+          {
+            echo "## Deployed to Cloud Run"
+            echo ""
+            echo "- Service: $URL"
+            echo "- Image: \`$IMAGE\`"
+            echo "- Health: \`$h\`"
+            echo "- An approval with no workspace cookie is refused (401)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the gate's results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: eval-results
+          path: eval/results/*.json
+          if-no-files-found: ignore
