@@ -8,6 +8,10 @@
 #   eval/run.sh             all four steps
 #   eval/run.sh canaries    step 1 alone
 #
+# Against a deployed service EVAL_GATE_KEY must be set: the runs then take no place of
+# visitors' daily cap, and are stored as the example only if the gate passes (step 5,
+# keep). Against localhost it may be left out, and the runs are a visitor's.
+#
 # Needs ANTHROPIC_API_KEY in the environment for the grader (it is read from .env here
 # if it is not set, without printing it), Node for promptfoo, and the project's Python.
 set -euo pipefail
@@ -16,6 +20,16 @@ cd "$(dirname "$0")/.."
 PROMPTFOO="promptfoo@0.126.0"
 OUT=eval/results
 mkdir -p "$OUT"
+
+case "${EVAL_BASE_URL:-http://localhost:8080}" in
+  http://localhost*|http://127.0.0.1*) ;;
+  *)
+    if [ -z "${EVAL_GATE_KEY:-}" ]; then
+      echo "EVAL_GATE_KEY is not set; without it the gate would use visitors' daily cap." >&2
+      exit 2
+    fi
+    ;;
+esac
 
 if [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -f .env ]; then
   ANTHROPIC_API_KEY="$(grep -E '^(export )?ANTHROPIC_API_KEY=' .env | head -1 | cut -d= -f2- | tr -d "\"'\r" || true)"
@@ -46,4 +60,8 @@ fi
 
 "$PROMPTFOO_PYTHON" eval/collect.py
 pf -c eval/promptfooconfig.yaml -o "$OUT/run.json"
-exec "$PROMPTFOO_PYTHON" eval/gate.py --runs="$OUT/runs.json" "$OUT/canaries.json" "$OUT/run.json"
+"$PROMPTFOO_PYTHON" eval/gate.py --runs="$OUT/runs.json" "$OUT/canaries.json" "$OUT/run.json"
+# Only a run that passed is kept as the stored example.
+if [ -n "${EVAL_GATE_KEY:-}" ]; then
+  "$PROMPTFOO_PYTHON" eval/keep.py
+fi

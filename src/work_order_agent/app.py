@@ -32,6 +32,7 @@ def create_app(database_url: str | None = FROM_SETTINGS) -> FastAPI:
     app.state.grouping_model = make_model(settings)
     app.state.tracer = make_tracer(settings)
     app.state.daily_run_cap = settings.daily_run_cap
+    app.state.eval_gate_key = settings.eval_gate_key
     app.state.checkpoints_ready = False
     # A planner decision saved through the maintenance API resumes the agent's run.
     app.state.on_decision = resume_after_decision

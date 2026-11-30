@@ -6,9 +6,14 @@ through MaintenanceClient over an in-process connection that carries the caller'
 workspace cookie, so it can read and propose in that workspace and nothing else. The run
 stops at the graph's interrupt once the drafts are saved; LangGraph's Postgres
 checkpointer keeps its state until a decision resumes it.
+
+The eval gate starts runs too, before a new revision takes any visitor. It sends a key
+that only it holds. Its runs take no place under the daily cap, which is for visitors,
+and none becomes the stored example unless the gate passes and asks for it to be kept.
 """
 
 import logging
+import secrets
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,7 +23,7 @@ from typing import Annotated
 
 import anyio.from_thread
 import httpx
-from fastapi import APIRouter, Cookie, HTTPException, Request, Response
+from fastapi import APIRouter, Cookie, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
@@ -55,6 +60,25 @@ router = APIRouter(prefix="/runs", tags=["runs"], responses=NO_WORKSPACE)
 INTERNAL_URL = "https://maintenance-api.internal"
 # A run still marked running after this long was cut off, and may be started again.
 STALE_AFTER = timedelta(minutes=5)
+GATE_KEY_HEADER = "X-Eval-Gate-Key"
+NOT_THE_GATE = "This is not the eval gate's key"
+
+GateKey = Annotated[
+    str | None,
+    Header(alias=GATE_KEY_HEADER, description="Sent by the eval gate alone. Leave it out."),
+]
+
+
+def from_the_gate(app, key: str | None) -> bool:
+    """Whether the request is the eval gate's. A key the service does not hold is refused,
+    so the gate can never run as a visitor without noticing.
+    """
+    if key is None:
+        return False
+    held = app.state.eval_gate_key
+    if not held or not secrets.compare_digest(key.encode(), held.encode()):
+        raise HTTPException(403, NOT_THE_GATE)
+    return True
 
 
 @dataclass
@@ -118,8 +142,13 @@ def as_it_stands(session: Session, run: Run) -> Run:
     return run
 
 
-def begin(sessions: sessionmaker, token: str | None, cap: int, has_model: bool) -> Begun:
-    """Find the caller's run under the current owner, or record a new one as running."""
+def begin(
+    sessions: sessionmaker, token: str | None, cap: int, has_model: bool, gate: bool = False
+) -> Begun:
+    """Find the caller's run under the current owner, or record a new one as running.
+
+    The eval gate's runs always ask the model and are not counted under the daily cap.
+    """
     now = datetime.now(UTC)
     with sessions() as session, session.begin():
         workspace = find_workspace(session, token, now)
@@ -141,7 +170,7 @@ def begin(sessions: sessionmaker, token: str | None, cap: int, has_model: bool) 
             session.flush()
 
         example = None
-        if has_model and not within_cap(session, now.date(), cap):
+        if has_model and not gate and not within_cap(session, now.date(), cap):
             stored = session.get(ExampleRun, workspace.owner_id)
             if stored is None:
                 raise HTTPException(
@@ -159,9 +188,17 @@ def begin(sessions: sessionmaker, token: str | None, cap: int, has_model: bool) 
 
 
 def settle(
-    sessions: sessionmaker, run_id: uuid.UUID, result: dict | None, started: bool
+    sessions: sessionmaker,
+    run_id: uuid.UUID,
+    result: dict | None,
+    started: bool,
+    gate: bool = False,
 ) -> RunOut | None:
-    """Record where the run now stands. `result` is None when it failed."""
+    """Record where the run now stands. `result` is None when it failed.
+
+    A visitor's run that the model grouped becomes the stored example. The eval gate's
+    does not: it is kept only once the gate has passed (see keep_as_example).
+    """
     with sessions() as session, session.begin():
         run = session.get(Run, run_id, with_for_update=True)
         if run is None:  # the workspace was deleted meanwhile
@@ -175,13 +212,29 @@ def settle(
         waiting = "__interrupt__" in result and undecided > 0
         run.status = AWAITING_PLANNER if waiting else COMPLETE
         run.grouping = result.get("grouping", run.grouping)
-        if started and run.grouping == "model" and result.get("proposal"):
-            session.merge(
-                ExampleRun(
-                    owner_id=run.owner_id, groups=result["proposal"], stored_at=datetime.now(UTC)
-                )
-            )
+        if started and not gate and run.grouping == "model" and result.get("proposal"):
+            store_example(session, run.owner_id, result["proposal"])
         return RunOut.model_validate(run)
+
+
+def store_example(session: Session, owner_id: str, groups: list[dict]) -> None:
+    session.merge(ExampleRun(owner_id=owner_id, groups=groups, stored_at=datetime.now(UTC)))
+
+
+def grouped_by_model(sessions: sessionmaker, run_id: uuid.UUID) -> str:
+    """The owner of a run whose groups came from the grouping model."""
+    with sessions() as session, session.begin():
+        run = session.get(Run, run_id)
+        if run is None:
+            raise HTTPException(404, "No such run")
+        if run.grouping != "model":
+            raise HTTPException(409, "The grouping model did not group this run")
+        return run.owner_id
+
+
+def keep_groups(sessions: sessionmaker, owner_id: str, groups: list[dict]) -> None:
+    with sessions() as session, session.begin():
+        store_example(session, owner_id, groups)
 
 
 def awaiting_run(sessions: sessionmaker, token: str) -> uuid.UUID | None:
@@ -268,6 +321,7 @@ def resume_after_decision(app, token: str) -> None:
     summary="Start a run of the agent",
     responses={
         200: {"description": "This workspace already has a run under its owner; it is returned."},
+        403: {"description": "An eval gate key was sent, and it is not the one the service holds."},
         409: {"description": "No owner is chosen for this workspace."},
         429: {"description": "The day's limit on new runs is reached and no example is stored."},
         502: {"description": "The run failed part way; it can be started again."},
@@ -278,6 +332,7 @@ async def start_run(
     request: Request,
     response: Response,
     token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
+    gate_key: GateKey = None,
 ) -> RunOut:
     """Have the agent turn this workspace's inspection findings into draft work orders
     under the current owner, then wait for the maintenance planner.
@@ -293,12 +348,14 @@ async def start_run(
     sessions = app.state.sessions
     if sessions is None:
         raise HTTPException(503, "No database is configured")
+    gate = from_the_gate(app, gate_key)
     has_model = app.state.grouping_model is not None
+    start = (begin, sessions, token, app.state.daily_run_cap, has_model, gate)
     try:
-        begun = await run_in_threadpool(begin, sessions, token, app.state.daily_run_cap, has_model)
+        begun = await run_in_threadpool(*start)
     except IntegrityError:
         # Two requests started the same run together; the other one has it.
-        begun = await run_in_threadpool(begin, sessions, token, app.state.daily_run_cap, has_model)
+        begun = await run_in_threadpool(*start)
     if not begun.new:
         response.status_code = 200
         return begun.run
@@ -311,7 +368,7 @@ async def start_run(
         raise HTTPException(
             502, "The run failed part way. POST /api/runs to start it again."
         ) from e
-    settled = await run_in_threadpool(settle, sessions, begun.run.id, result, True)
+    settled = await run_in_threadpool(settle, sessions, begun.run.id, result, True, gate)
     if settled is None:
         raise HTTPException(401, "No workspace: POST /api/workspace first")
     return settled
@@ -332,3 +389,33 @@ def current_run(session: DbSession, workspace: CurrentWorkspace) -> RunOut:
     if run is None:
         raise HTTPException(404, "No run has been started under this owner")
     return as_it_stands(session, run)
+
+
+@router.post(
+    "/{run_id}/example",
+    status_code=204,
+    summary="Keep a run as the stored example",
+    responses={
+        403: {"description": "The eval gate's key is missing or is not the one held here."},
+        404: {"description": "No such run."},
+        409: {"description": "The grouping model did not group this run."},
+    },
+)
+async def keep_as_example(request: Request, run_id: uuid.UUID, gate_key: GateKey = None) -> None:
+    """Store the groups of one of the eval gate's runs as the example for its owner: what
+    is served in place of a new run once the day's limit is reached. For the eval gate
+    alone, after it has passed; it needs the gate's key and no workspace.
+    """
+    app = request.app
+    if not from_the_gate(app, gate_key):
+        raise HTTPException(403, NOT_THE_GATE)
+    sessions = app.state.sessions
+    if sessions is None:
+        raise HTTPException(503, "No database is configured")
+    owner_id = await run_in_threadpool(grouped_by_model, sessions, run_id)
+    async with checkpointer(app) as saver:
+        saved = await saver.aget_tuple({"configurable": {"thread_id": str(run_id)}})
+    groups = saved.checkpoint["channel_values"].get("proposal") if saved else None
+    if not groups:
+        raise HTTPException(409, "The run's groups are no longer held")
+    await run_in_threadpool(keep_groups, sessions, owner_id, groups)

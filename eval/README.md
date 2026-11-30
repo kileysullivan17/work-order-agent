@@ -27,6 +27,7 @@ The code checks (`checks.py`) work the expected result out from what the mainten
 2. `collect.py`: for each owner, starts a workspace as a visitor would, chooses the owner, starts a run and reads the draft work orders. It approves and rejects nothing. The result is saved to `eval/results/runs.json`.
 3. `promptfooconfig.yaml`: `cases.py` turns the saved runs into cases. Each run gets the code checks; each explanation goes to the grader with the facts of its draft (`facts.py`).
 4. `gate.py`: reads both promptfoo outputs and decides against `thresholds.json`. It also checks that every explanation collected was graded.
+5. `keep.py`: only if the gate passed and `EVAL_GATE_KEY` is set, asks the service to keep the two runs as the stored example for their owners.
 
 ```
 eval/run.sh                                         # a service on localhost:8080
@@ -35,6 +36,15 @@ eval/run.sh canaries                                # the canaries alone
 ```
 
 It needs `ANTHROPIC_API_KEY` for the grader, Node for promptfoo (pinned to 0.126.0, fetched by `npx`) and the project's Python environment. Against plain HTTP on your own machine, start the service with `COOKIE_SECURE=false`.
+
+## Gate runs and visitors
+
+Against a deployed service the gate sends `EVAL_GATE_KEY` with each run it starts, and `run.sh` refuses to start without it. The service holds the same key. A run started with it:
+
+- takes no place under the daily cap, which is for visitors, and is never served from the stored example;
+- is not stored as the example when it finishes. It is stored only when the gate has passed and `keep.py` asks, so a failed gate run never replaces what visitors are served past the cap.
+
+A key the service does not hold is refused with 403, so the gate cannot run as a visitor without noticing. Against localhost the key may be left out; the runs are then a visitor's.
 
 One full run is two runs of the agent plus about 55 grader calls: one for each explanation and six canaries.
 

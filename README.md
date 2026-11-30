@@ -76,6 +76,7 @@ Settings, all optional:
 - `ANTHROPIC_API_KEY`: without it no model is called, and every finding the guidance did not force gets a draft of its own.
 - `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`: tracing is off unless both are set. A trace holds finding IDs, scores, groups and token usage, and nothing about the visitor.
 - `DAILY_RUN_CAP` (default 50): runs that may ask the model in one day, across all visitors. Past it, a run uses the groups of the last stored example run and says so.
+- `EVAL_GATE_KEY` (unset by default): the key the eval gate sends with its runs. They take no place under the cap, and are stored as the example only when the gate passes. See `eval/README.md`.
 
 ## Data
 
