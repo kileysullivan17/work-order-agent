@@ -1,6 +1,5 @@
 {
-  "status": "draft",
-  "note": "Draft wording. It becomes final when Kiley changes the status to approved.",
+  "status": "approved",
   "levels": [
     {
       "severity_level": 1,
@@ -10,7 +9,7 @@
     {
       "severity_level": 2,
       "name": "Minor",
-      "wording": "A surface defect that is not expected to grow quickly."
+      "wording": "A small defect that is not expected to grow quickly."
     },
     {
       "severity_level": 3,
