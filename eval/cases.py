@@ -14,6 +14,9 @@ Metrics, one for each assertion:
 
 The first six are graded in code (checks.py). Pass or fail for the build is decided by
 gate.py against thresholds.json, not by promptfoo's own exit code.
+
+With EVAL_ONLY set to a JSON list of case IDs, only those explanations are built: run.sh
+uses it to have the grader look once more at the ones it gave no verdict on.
 """
 
 import json
@@ -77,6 +80,12 @@ def generate_tests(runs: list[dict] | None = None) -> list[dict]:
                         "canned": grader_text(draft["explanation"], draft_facts(run, draft)),
                     },
                     "assert": [faithfulness],
+                    "graded": True,
                 }
             )
+    if os.environ.get("EVAL_ONLY"):
+        only = set(json.loads(Path(os.environ["EVAL_ONLY"]).read_text()))
+        tests = [t for t in tests if t.get("graded") and t["vars"]["id"] in only]
+    for test in tests:
+        test.pop("graded", None)
     return tests

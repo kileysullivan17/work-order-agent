@@ -198,3 +198,74 @@ def test_an_unknown_only_is_refused_not_passed_with_an_empty_table(tmp_path, cap
     bad = output(tmp_path, "canaries.json", [row("C1", ("canary", False, "wrong"))])
     assert gate.main(["--only=canry", str(bad)], thresholds=thresholds) == 2
     assert "canry" in capsys.readouterr().err
+
+
+NO_VERDICT = "Grader response contained neither a pass verdict nor a finite numeric score"
+
+
+def with_no_verdict(case_id="owner-a d2"):
+    rows = passing_rows()
+    at = [r["vars"]["id"] for r in rows].index(case_id)
+    rows[at] = row(case_id, ("faithfulness", False, NO_VERDICT))
+    return rows
+
+
+STRICT = THRESHOLDS | {"faithfulness": {"max_misses": 0}}
+
+
+def test_the_explanations_the_grader_gave_no_verdict_on_are_listed(tmp_path, capsys):
+    rows = with_no_verdict()
+    rows[-1] = row("owner-b d1", ("faithfulness", False, "F09 is on blade C, not blade A"))
+    path = output(tmp_path, "run.json", rows)
+    assert gate.without_a_verdict([path]) == ["owner-a d2"]
+    assert gate.main(["--no-verdict", str(path)]) == 0
+    assert json.loads(capsys.readouterr().out) == ["owner-a d2"]
+
+
+def test_a_no_verdict_that_passes_when_graded_again_is_not_a_miss(tmp_path):
+    run = output(tmp_path, "run.json", with_no_verdict())
+    again = output(tmp_path, "again.json", [row("owner-a d2", ("faithfulness", True, "ok"))])
+    assert not gate.decide([run], STRICT)[0]
+    passed, report = gate.decide([run], STRICT, retry=again)
+    assert passed
+    assert "| faithfulness | 3 of 3 | at most 0 misses | pass |" in report
+    assert "- owner-a d2: the grader gave no verdict; graded again: passed" in report
+
+
+def test_a_no_verdict_twice_is_a_miss(tmp_path):
+    run = output(tmp_path, "run.json", with_no_verdict())
+    again = output(tmp_path, "again.json", [row("owner-a d2", ("faithfulness", False, NO_VERDICT))])
+    passed, report = gate.decide([run], STRICT, retry=again)
+    assert not passed
+    assert "| faithfulness | 2 of 3 | at most 0 misses | FAIL |" in report
+    assert "- owner-a d2: the grader gave no verdict; graded again: no verdict again" in report
+
+
+def test_a_no_verdict_that_fails_when_graded_again_is_a_miss_with_its_reason(tmp_path):
+    run = output(tmp_path, "run.json", with_no_verdict())
+    again = output(
+        tmp_path, "again.json", [row("owner-a d2", ("faithfulness", False, "F09 is on blade C"))]
+    )
+    passed, report = gate.decide([run], STRICT, retry=again)
+    assert not passed
+    assert "- owner-a d2 (faithfulness): F09 is on blade C" in report
+
+
+def test_grading_again_cannot_overturn_a_verdict_the_grader_gave(tmp_path):
+    rows = passing_rows()
+    rows[-1] = row("owner-b d1", ("faithfulness", False, "F09 is on blade C, not blade A"))
+    run = output(tmp_path, "run.json", rows)
+    again = output(tmp_path, "again.json", [row("owner-b d1", ("faithfulness", True, "ok"))])
+    passed, report = gate.decide([run], STRICT, retry=again)
+    assert not passed
+    assert "| faithfulness | 2 of 3 | at most 0 misses | FAIL |" in report
+    assert "graded again" not in report
+
+
+def test_a_no_verdict_on_a_canary_is_not_graded_again(tmp_path):
+    rows = passing_rows()
+    rows[0] = row("C1", ("canary", False, NO_VERDICT))
+    run = output(tmp_path, "run.json", rows)
+    again = output(tmp_path, "again.json", [row("C1", ("canary", True, "ok"))])
+    assert gate.without_a_verdict([run]) == []
+    assert not gate.decide([run], STRICT, retry=again)[0]

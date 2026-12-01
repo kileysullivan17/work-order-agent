@@ -101,3 +101,13 @@ def test_a_draft_with_no_findings_or_an_unknown_turbine_does_not_break_the_cases
         t["vars"]["id"] for t in cases.generate_tests([run]) if metrics(t) == ["faithfulness"]
     ]
     assert graded == ["owner-a T02 F03", "owner-a T01 F01+F02"]
+
+
+def test_only_the_named_explanations_are_built_when_grading_again(tmp_path, monkeypatch):
+    only = tmp_path / "again.json"
+    only.write_text(json.dumps(["owner-b T01 F02", "run owner-a"]))
+    monkeypatch.setenv("EVAL_ONLY", str(only))
+    tests = cases.generate_tests([a_run(), stopping_at_4()])
+    # Only explanations are graded again: a code check has nothing to retry.
+    assert [t["vars"]["id"] for t in tests] == ["owner-b T01 F02"]
+    assert metrics(tests[0]) == ["faithfulness"]
