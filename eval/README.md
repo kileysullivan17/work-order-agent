@@ -25,8 +25,8 @@ The code checks (`checks.py`) work the expected result out from what the mainten
 
 1. `canaries.yaml`: the grader judges six prepared explanations. If it judges any of them wrongly the script stops here.
 2. `collect.py`: for each owner, starts a workspace as a visitor would, chooses the owner, starts a run and reads the draft work orders. It approves and rejects nothing. The result is saved to `eval/results/runs.json`.
-3. `promptfooconfig.yaml`: `cases.py` turns the saved runs into cases. Each run gets the code checks; each explanation goes to the grader with the facts of its draft (`facts.py`).
-4. `gate.py`: reads both promptfoo outputs and decides against `thresholds.json`. It also checks that every explanation collected was graded.
+3. `promptfooconfig.yaml`: `cases.py` turns the saved runs into cases. Each run gets the code checks; each explanation goes to the grader with the facts of its draft (`facts.py`). If the grader answers without a verdict on an explanation, that explanation alone is graded once more; with no verdict both times it is a miss. A verdict the grader did give is never graded again, and the canaries are not retried.
+4. `gate.py`: reads both promptfoo outputs and decides against `thresholds.json`. It also checks that every explanation collected was graded. It lists any explanation that was graded again and how that went.
 5. `keep.py`: only if the gate passed and `EVAL_GATE_KEY` is set, asks the service to keep the two runs as the stored example for their owners.
 
 ```

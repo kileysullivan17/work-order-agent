@@ -2,7 +2,8 @@
 # The eval gate, end to end:
 #   1. canaries: the grader must judge six prepared explanations correctly
 #   2. collect:  run the agent under each owner against EVAL_BASE_URL
-#   3. eval:     code checks on each run, the grader on each explanation
+#   3. eval:     code checks on each run, the grader on each explanation (and once more
+#                on any explanation it gave no verdict on)
 #   4. gate:     pass or fail against thresholds.json
 #
 #   eval/run.sh             all four steps
@@ -60,7 +61,18 @@ fi
 
 "$PROMPTFOO_PYTHON" eval/collect.py
 pf -c eval/promptfooconfig.yaml -o "$OUT/run.json"
-"$PROMPTFOO_PYTHON" eval/gate.py --runs="$OUT/runs.json" "$OUT/canaries.json" "$OUT/run.json"
+# The grader sometimes answers without a verdict. Those explanations, and only those, are
+# graded once more; one with no verdict both times is a miss.
+AGAIN=""
+rm -f "$OUT/run-again.json"
+"$PROMPTFOO_PYTHON" eval/gate.py --no-verdict "$OUT/run.json" > "$OUT/no-verdict.json"
+if [ "$(cat "$OUT/no-verdict.json")" != "[]" ]; then
+  echo "The grader gave no verdict on $(cat "$OUT/no-verdict.json"); grading again, once." >&2
+  EVAL_ONLY="$PWD/$OUT/no-verdict.json" pf -c eval/promptfooconfig.yaml -o "$OUT/run-again.json"
+  AGAIN="$OUT/run-again.json"
+fi
+"$PROMPTFOO_PYTHON" eval/gate.py --runs="$OUT/runs.json" ${AGAIN:+--retry="$AGAIN"} \
+  "$OUT/canaries.json" "$OUT/run.json"
 # Only a run that passed is kept as the stored example.
 if [ -n "${EVAL_GATE_KEY:-}" ]; then
   "$PROMPTFOO_PYTHON" eval/keep.py

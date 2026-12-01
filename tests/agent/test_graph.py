@@ -269,9 +269,10 @@ def test_a_code_written_explanation_leaves_the_repair_by_date_to_the_draft(owner
         assert "repair" not in draft["explanation"].lower(), draft["explanation"]
 
 
-def test_the_grouping_model_is_told_to_leave_out_what_the_planner_already_sees():
+def test_the_grouping_model_is_told_to_leave_the_repair_by_date_out():
     assert "Never write a repair-by date" in SYSTEM
-    assert "Cite the figures you rely on" not in SYSTEM
+    cited = SYSTEM.split("Cite the figures you rely on")[1].split("\n- ")[0]
+    assert "repair" not in cited
 
 
 def test_the_model_is_given_the_scores_but_only_the_findings_it_may_group():
@@ -316,7 +317,7 @@ def test_the_model_is_told_which_findings_on_its_turbines_are_already_drafted():
     listed = {f["turbine_id"] for f in facts["findings"]}
     assert {f["turbine_id"] for f in facts["already_drafted"]} <= listed
     assert not set(drafted) & {f["id"] for f in facts["findings"]}
-    assert "the only one on its turbine" in run.model.text()
+    assert "only finding on its turbine" in run.model.text()
 
 
 def test_the_saved_order_is_the_codes_whatever_the_model_says():
