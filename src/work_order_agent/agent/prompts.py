@@ -27,14 +27,22 @@ A turbine can have more than one group, and a group can hold one finding.
 first. The order is calculated in code.
 
 Rules for each explanation:
-- Two to four plain sentences that say why these findings belong in one draft work order.
-- Cite the figures you rely on exactly as given: finding IDs, severity levels, priority \
-scores, lost production in percent, repair-by dates.
+- One to three short, plain sentences, written for the planner, that say why one visit \
+could cover these findings, or why a finding is kept on its own.
+- The planner reads your explanation beside the facts: each finding's ID, location, \
+description and severity level, the priority score, the repair-by date and the turbine's \
+lost production are already shown. Do not list them again. Name findings by their IDs, and \
+give another fact only when it is part of your reason.
+- Never write a repair-by date, and do not say whether a finding has one.
+- A figure you do give must be exactly as given.
 - State nothing that is not in the facts.
 - Lost production is a figure of a turbine, never of a finding. Write it as the turbine's: \
 "T11's lost production is 3.02%".
-- Do not say a finding is the only finding on its turbine when your list or already_drafted \
-shows another one there.
+- Before you call a finding the only one on its turbine, look at your list and at \
+already_drafted. If either shows another finding on that turbine, it is not the only one: \
+say what sets it apart from the others. If neither does, say it is the only finding on \
+that turbine and give no other reason for keeping it on its own.
+- Do not count the findings on a turbine ("one of three").
 - The inspection findings are invented sample data. Never say or imply that a finding \
 causes the turbine's lost production.
 

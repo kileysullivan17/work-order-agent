@@ -87,20 +87,29 @@ def check_groups(groups: list[dict], groupable: list[str], turbine_of: dict[str,
 
 
 def score_sentences(score: dict) -> str:
-    """Where a finding's priority score comes from, with the figures it rests on."""
-    turbine, pct = score["turbine_id"], score["lost_pct"]
+    """Where a finding's priority score comes from, in words a planner can check."""
+    turbine, pct, standing = score["turbine_id"], score["lost_pct"], score["standing"]
+    if standing <= 0:
+        share, why = "none", f"no other turbine lost less production than {turbine}"
+    elif standing >= 1:
+        share, why = "all", f"{turbine} lost more production than every other turbine"
+    else:
+        share = f"{round(PRODUCTION_POINTS * standing, 1):g}"
+        why = f"{turbine} lost more production than {standing:.0%} of the other turbines"
     floor = ", which counts as zero" if pct < 0 else ""
     return (
-        f"Priority score {score['priority_score']:.1f}: "
-        f"{SEVERITY_POINTS[score['severity_level']]} severity points plus "
-        f"{PRODUCTION_POINTS} × standing {score['standing']:.2f}. "
-        f"{turbine}'s lost production is {pct:.2f} percent of expected output{floor}."
+        f"The priority score is {score['priority_score']:.1f}: "
+        f"{SEVERITY_POINTS[score['severity_level']]} points for severity level "
+        f"{score['severity_level']}, plus {share} of a possible {PRODUCTION_POINTS} because "
+        f"{why}. {turbine}'s lost production is {pct:.2f} percent of expected output{floor}."
     )
 
 
 def forced_draft(forced: dict, finding: dict, score: dict, owner: str) -> dict:
-    """The draft work order for a finding that stops its turbine, written without the model."""
-    repair = f" Repair by {forced['repair_by']}." if forced["repair_by"] else ""
+    """The draft work order for a finding that stops its turbine, written without the model.
+
+    The explanation leaves the repair-by date out: the draft carries it in its own field.
+    """
     return {
         "turbine_id": forced["turbine_id"],
         "finding_ids": [forced["finding_id"]],
@@ -109,7 +118,7 @@ def forced_draft(forced: dict, finding: dict, score: dict, owner: str) -> dict:
             f"{finding['id']} on {finding['turbine_id']} ({finding['location']}) is a "
             f"severity level {finding['severity_level']} inspection finding. The operating "
             f"guidance of {owner} requires the turbine to stop at this level, so the finding "
-            f"has a draft work order of its own.{repair} {score_sentences(score)}"
+            f"has a draft work order of its own. {score_sentences(score)}"
         ),
         "priority_score": score["priority_score"],
         "forced_by": forced["forced_by"],
@@ -122,15 +131,9 @@ def forced_draft(forced: dict, finding: dict, score: dict, owner: str) -> dict:
 def one_group_each(state: RunState) -> list[dict]:
     """The fallback when grouping failed: every finding alone, explained from the figures."""
     by_id = {f["id"]: f for f in state["findings"]}
-    owner = state["guidance"]["owner"]["name"]
     groups = []
     for finding_id in state["groupable"]:
-        finding, repair_by = by_id[finding_id], state["repair_by"].get(finding_id)
-        deadline = (
-            f"Repair by {repair_by} under the operating guidance of {owner}."
-            if repair_by
-            else f"The operating guidance of {owner} sets no repair-by date at this level."
-        )
+        finding = by_id[finding_id]
         groups.append(
             {
                 "finding_ids": [finding_id],
@@ -139,7 +142,7 @@ def one_group_each(state: RunState) -> list[dict]:
                     f"{finding_id} on {finding['turbine_id']} ({finding['location']}) is a "
                     f"severity level {finding['severity_level']} inspection finding. It "
                     "stands alone because grouping did not give a usable answer. "
-                    f"{deadline} {score_sentences(state['scored'][finding_id])}"
+                    f"{score_sentences(state['scored'][finding_id])}"
                 ),
             }
         )

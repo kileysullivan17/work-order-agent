@@ -4,6 +4,7 @@ what each test tells it to.
 
 import asyncio
 import json
+import re
 from datetime import date
 
 import pytest
@@ -11,6 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from work_order_agent.agent.graph import NODES, build_graph
+from work_order_agent.agent.prompts import SYSTEM
 from work_order_agent.guidance import apply_guidance
 from work_order_agent.scoring import score_findings
 
@@ -233,10 +235,43 @@ def test_a_forced_draft_is_written_in_code_from_the_guidance_and_the_score():
 
     f28 = client.by_finding()["F28"]  # level 4 on T12: 55 + 20 x 0.65 = 68.0
     assert f28["title"] == "Stop T12 and repair F28"
-    for figure in ("severity level 4", "68.0", "0.50 percent", "South Owner", "2021-10-27"):
+    for figure in ("severity level 4", "68.0", "0.50 percent", "South Owner"):
         assert figure in f28["explanation"], figure
     f17 = client.by_finding()["F17"]  # T19 beat its baseline
     assert "-1.52 percent" in f17["explanation"] and "counts as zero" in f17["explanation"]
+
+
+def test_a_code_written_explanation_says_in_plain_words_where_the_score_comes_from():
+    run, _ = started("owner-south")
+    told = {i: run.client.by_finding()[i]["explanation"] for i in ("F28", "F17", "F11")}
+    # F28, level 4 on T12: 55 + 20 x 0.65. No formula, and no word a planner must look up.
+    assert "55 points for severity level 4" in told["F28"]
+    assert "13 of a possible 20" in told["F28"]
+    assert "T12 lost more production than 65% of the other turbines" in told["F28"]
+    # F17 is on T19, which lost nothing.
+    assert "none of a possible 20" in told["F17"]
+    assert "no other turbine lost less production than T19" in told["F17"]
+    # F11 is on T11, which lost the most.
+    assert "all of a possible 20" in told["F11"]
+    assert "T11 lost more production than every other turbine" in told["F11"]
+    for text in told.values():
+        assert "standing" not in text and "×" not in text
+
+
+@pytest.mark.parametrize("owner", ["owner-north", "owner-south"])
+def test_a_code_written_explanation_leaves_the_repair_by_date_to_the_draft(owner):
+    """The draft carries the date in its own field, and the page shows it beside the text."""
+    run = Run(FakeClient(owner), None)  # no model: every explanation is written in code
+    run.start()
+    assert len(run.client.drafts) == 30
+    for draft in run.client.drafts:
+        assert not re.search(r"\d{4}-\d{2}-\d{2}", draft["explanation"]), draft["explanation"]
+        assert "repair" not in draft["explanation"].lower(), draft["explanation"]
+
+
+def test_the_grouping_model_is_told_to_leave_out_what_the_planner_already_sees():
+    assert "Never write a repair-by date" in SYSTEM
+    assert "Cite the figures you rely on" not in SYSTEM
 
 
 def test_the_model_is_given_the_scores_but_only_the_findings_it_may_group():
@@ -281,7 +316,7 @@ def test_the_model_is_told_which_findings_on_its_turbines_are_already_drafted():
     listed = {f["turbine_id"] for f in facts["findings"]}
     assert {f["turbine_id"] for f in facts["already_drafted"]} <= listed
     assert not set(drafted) & {f["id"] for f in facts["findings"]}
-    assert "only finding on its turbine" in run.model.text()
+    assert "the only one on its turbine" in run.model.text()
 
 
 def test_the_saved_order_is_the_codes_whatever_the_model_says():

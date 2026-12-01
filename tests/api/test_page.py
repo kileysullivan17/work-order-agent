@@ -131,6 +131,18 @@ def test_the_repair_by_date_is_shown_against_the_inspection_date(page):
     assert "12 August 2026" in seen
 
 
+def test_a_card_shows_its_repair_by_date_once(page, app):
+    app.state.grouping_model = None  # every explanation is written in code
+    page.post("/run")
+    html = page.get("/").text
+    dated = [d for d in drafts(page) if d["repair_by"]]
+    assert dated
+    for draft in dated:
+        seen = text_of(card(html, draft["id"]))
+        assert seen.count("Repair within") == 1
+        assert draft["repair_by"] not in seen  # not again inside the explanation
+
+
 def test_approving_on_the_page_creates_the_work_order(page, db):
     page.post("/run")
     first, second = drafts(page)

@@ -92,7 +92,10 @@ def draft_facts(run: dict, draft: dict) -> dict:
         ],
         "how_scores_are_made": (
             f"priority score = severity points + {PRODUCTION_POINTS} x production standing "
-            "(0 to 1). Lost production at or below zero counts as zero. A draft's priority "
+            "(0 to 1). Production standing is the share of the farm's other turbines that "
+            "lost less production than this one: 0.65 means more than 65% of them, 0 means "
+            "no other turbine lost less, 1 means more than every other turbine. "
+            "Lost production at or below zero counts as zero. A draft's priority "
             "score is the highest among its findings; its repair-by date is the earliest."
         ),
         "note": (
