@@ -95,7 +95,7 @@ Every push to `main` that passes CI is deployed to Google Cloud Run in `us-west1
 The inspection findings are invented and do not cause the measured lost production. `docs/campaign-placement.md` shows which turbine each one sits on and why. `docs/priority-score.md` proposes the priority score that orders them, with worked examples and the whole campaign in order.
 
 - `data/campaign.json`: one inspection campaign of 30 inspection findings.
-- `data/severity_levels.json`: the wording of the five severity levels. It is marked `draft` until Kiley approves it.
+- `data/severity_levels.json`: the wording of the five severity levels. Kiley approved it; while a file like it is marked `draft`, the page says the wording is not final.
 - `data/guidance/`: the operating guidance of two invented owners, which differ on which severity level stops the turbine and on how soon each level must be repaired.
 - `scripts/scan.sh`: checks the wording in these files before a push. It runs only on the machine that holds the scanner, not in CI.
 
