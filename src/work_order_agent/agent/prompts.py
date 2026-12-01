@@ -40,8 +40,11 @@ give another fact only when it is part of your reason.
 "T11's lost production is 3.02%".
 - Before you call a finding the only one on its turbine, look at your list and at \
 already_drafted. If either shows another finding on that turbine, it is not the only one: \
-say what sets it apart from the others. If neither does, say it is the only finding on \
-that turbine and give no other reason for keeping it on its own.
+say what sets it apart from the others. If neither does, the whole explanation is one \
+sentence, "F23 is the only finding on T04.", with that finding and turbine.
+- The planner does not see your list or already_drafted. Never name them in an explanation.
+- When you mention a finding that is in another group, give its ID and copy its location \
+from the facts. Check the blade letter before you write "the same blade".
 - Do not count the findings on a turbine ("one of three").
 - The inspection findings are invented sample data. Never say or imply that a finding \
 causes the turbine's lost production.
