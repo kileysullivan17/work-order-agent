@@ -39,6 +39,16 @@
   .where { margin: 0 0 6px; color: #b9c6c9; font-size: 0.95rem; }
   h1 { margin: 0; font: 600 2.6rem/1.05 var(--narrow); letter-spacing: 0.005em; }
   .lede { margin: 10px 0 0; max-width: 62ch; color: #dde5e6; }
+  .try { margin: 22px 0 0; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  .try .ask { margin: 0; font-weight: 600; }
+  .try form { display: flex; }
+  .try button { background: transparent; border: 2px solid #b9c6c9; color: #fff; border-radius: 0; padding: 10px 16px; margin-left: -2px; }
+  .try button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+  .try button:last-child { border-radius: 0 3px 3px 0; }
+  .try button:hover { background: #2b4047; border-color: #b9c6c9; }
+  .try button[aria-current] { background: #fff; border-color: #fff; color: var(--ink); cursor: default; }
+  .try .can { margin: 0; flex: 1 1 100%; color: #dde5e6; font-size: 0.95rem; }
+  .top :focus-visible { outline-color: #fff; }
   .invented {
     background: #fff7dc; border-bottom: 1px solid #e3d08a; color: #3f3508;
   }
@@ -55,6 +65,16 @@
   .notice { border-left-color: var(--stop); font-weight: 600; }
   .tally { margin: 0 0 18px; color: var(--quiet); }
   .tally strong { color: var(--ink); }
+
+  .admin { background: var(--sheet); border: 1px solid var(--line); padding: 20px; margin: 0 0 18px; }
+  .admin form { margin: 18px 0 0; }
+  .log-box { max-height: 22em; overflow-y: auto; border-top: 1px solid var(--line); }
+  .log { list-style: none; margin: 0; padding: 0; }
+  .log li { display: grid; grid-template-columns: 132px 76px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+  .log .at { color: var(--quiet); }
+  .log .did { overflow-wrap: anywhere; }
+  .log .no { color: var(--stop); font-weight: 600; }
+  .for-planner { margin: 0; color: var(--quiet); }
 
   .empty { background: var(--sheet); border: 1px solid var(--line); padding: 28px; }
   .empty p { margin: 0 0 16px; max-width: 58ch; }
@@ -149,6 +169,10 @@
     .order { grid-template-columns: minmax(0, 1fr); }
     .gutter { display: flex; gap: 20px; align-items: baseline; border-right: 0; border-bottom: 1px solid var(--line); }
     .score { margin: 0; }
+    .try form { width: 100%; }
+    .try button { flex: 1; padding: 12px 8px; }
+    .log li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+    .log .did { grid-column: 1 / -1; }
     .findings li { grid-template-columns: 44px minmax(0, 1fr); }
     .findings .what { grid-column: 1 / -1; }
   }
@@ -160,7 +184,16 @@
     <p class="where">Hill of Towie wind farm{% if inspected %}, inspected on {{ inspected }}{% endif %}</p>
     <h1>Draft work orders</h1>
     {% if not no_database %}
-    <p class="lede">{{ finding_count }} inspection findings on {{ turbine_count }} turbines. The agent drafts the work orders and code sets their order. Nothing is booked until you approve it.</p>
+    <p class="lede">{{ finding_count }} inspection findings on {{ turbine_count }} turbines. The agent drafts the work orders and code sets their order. Nothing is booked until {{ "you approve" if may.approve_draft else "a planner approves" }} it.</p>
+    <div class="try">
+      <p class="ask" id="try">Try it as</p>
+      <form method="post" action="/role" aria-labelledby="try">
+        {% for r in roles %}
+        <button type="submit" name="role" value="{{ r }}"{% if r == role %} aria-current="true"{% endif %}>{{ r|capitalize }}</button>
+        {% endfor %}
+      </form>
+      <p class="can">{{ role_note }}</p>
+    </div>
     {% endif %}
   </div>
 </header>
@@ -177,6 +210,33 @@
 <main>
   {% if notice %}<p class="notice" role="alert">{{ notice }}</p>{% endif %}
   {% if grouping_note %}<p class="note">{{ grouping_note }}</p>{% endif %}
+
+  {% if may.read_activity %}
+  <section class="admin">
+    <h2>Activity log</h2>
+    {% if log %}
+    <div class="log-box" tabindex="0" role="region" aria-label="Activity log">
+      <ul class="log">
+        {% for line in log %}
+        <li>
+          <span class="at">{{ line.at }}</span>
+          <span>{{ line.role }}</span>
+          <span class="did">{{ line.what }}{% if line.detail %}: {{ line.detail }}{% endif %}{% if line.refused %} <span class="no">Refused</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% else %}
+    <p class="for-planner">Nothing has been done in this workspace yet.</p>
+    {% endif %}
+    {% if may.reset_workspace %}
+    <form method="post" action="/reset">
+      <button type="submit" class="turn-down">Reset the workspace</button>
+      <p class="wait">Removes every draft work order, work order and run, under both owners. The log stays.</p>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
 
   {% if cards %}
     <p class="tally">
@@ -195,18 +255,22 @@
     <div class="empty">
       {% if run_state == "failed" %}
         <h2>The run failed part way</h2>
-        <p>Nothing is lost. Start it again and the agent drafts work orders for the inspection findings that have none yet.</p>
+        <p>Nothing is lost. {{ "Start it again" if may.start_run else "A planner can start it again" }} and the agent drafts work orders for the inspection findings that have none yet.</p>
       {% elif run_state == "cut_off" %}
         <h2>The run was cut off</h2>
-        <p>It did not finish. Start it again and the agent drafts work orders for the inspection findings that have none yet.</p>
+        <p>It did not finish. {{ "Start it again" if may.start_run else "A planner can start it again" }} and the agent drafts work orders for the inspection findings that have none yet.</p>
       {% else %}
         <h2>No draft work orders yet under {{ owner_name }}</h2>
-        <p>The agent will score the {{ finding_count }} inspection findings, apply this owner's operating guidance, and group what is left into draft work orders for you to decide.</p>
+        <p>The agent will score the {{ finding_count }} inspection findings, apply this owner's operating guidance, and group what is left into draft work orders for {{ "you" if may.approve_draft else "a planner" }} to decide.</p>
       {% endif %}
+      {% if may.start_run %}
       <form method="post" action="/run" data-slow>
         <button type="submit">{{ "Draft the work orders" if run_state == "none" else "Start the run again" }}</button>
         <p class="wait" hidden>The agent is working. This takes about half a minute; the page reloads when it is done.</p>
       </form>
+      {% else %}
+      <p class="for-planner">Only a planner can start the agent.</p>
+      {% endif %}
     </div>
   {% endif %}
 
@@ -243,7 +307,9 @@
       <p class="why">{{ card.explanation }}</p>
       <p class="by">{{ card.repair_line }}</p>
 
-      {% if card.status == "undecided" %}
+      {% if card.status == "undecided" and not may.approve_draft %}
+        <p class="for-planner">Undecided. Only a planner can approve or reject it.</p>
+      {% elif card.status == "undecided" %}
       <div class="acts">
         <form method="post" action="/drafts/{{ card.id }}/approve"><button type="submit">Approve <span class="vh">{{ card.turbine_id }}: {{ card.title }}</span></button></form>
         <form method="post" action="/drafts/{{ card.id }}/reject"><button type="submit" class="turn-down">Reject <span class="vh">{{ card.turbine_id }}: {{ card.title }}</span></button></form>
@@ -277,12 +343,17 @@
   <section>
     <h2>Owner</h2>
     <p>The same inspection campaign, under each owner's operating guidance. Both owners are invented.</p>
+    {% if may.switch_owner %}
     <form method="post" action="/owner" class="owners">
       {% for owner in owners %}
       <button type="submit" name="owner_id" value="{{ owner.id }}"
         {% if owner.id == owner_id %}aria-current="true"{% else %}class="plain"{% endif %}>{{ owner.name }}</button>
       {% endfor %}
     </form>
+    {% else %}
+    <p><strong>{{ owner_name }}</strong></p>
+    <p class="for-planner">A planner or an admin can switch the owner.</p>
+    {% endif %}
   </section>
   <section>
     <h2>Operating guidance of {{ owner_name }}</h2>

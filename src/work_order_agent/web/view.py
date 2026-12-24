@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from ..api.runs import STALE_AFTER
+from ..permissions import ROLES, WORDING, Action, refusal
 
 # Beside src/ in the repository and in the container (the Dockerfile copies it there).
 SEVERITY_LEVELS = Path(__file__).parents[3] / "data" / "severity_levels.json"
@@ -18,16 +19,33 @@ CREDIT = (
     "CC BY 4.0. Derived figures computed by Kiley Sullivan."
 )
 
+
+def refused(action: Action) -> str:
+    """The notice for an action the API refused because of the role."""
+    return f"no-{action}"
+
+
 NOTICES = {
+    refused(a): f"{refusal(a)} Switch roles at the top of the page to try it." for a in Action
+}
+NOTICES |= {
     "limit": "Today's limit on new runs is reached, and no example run is stored for this "
     "owner yet. Try again tomorrow.",
     "failed": "The run failed part way. Nothing is lost: start it again below.",
-    "busy": "A run is in progress, so the owner cannot be switched yet. Try again when it "
-    "has stopped.",
+    "busy": "A run is in progress, so nothing can be switched or reset yet. Try again when "
+    "it has stopped.",
+    "reset": "The workspace is reset. Every draft work order, work order and run is removed.",
     "gone": "That draft work order is no longer in this workspace.",
     "edit": "That edit could not be saved. Check the title, the description and the "
     "repair-by date, then approve again.",
     "decided": "That draft work order was already decided.",
+}
+
+ROLE_NOTES = {
+    "viewer": "A viewer can read everything and change nothing.",
+    "planner": "A planner starts the agent, then approves, edits or rejects what it drafts.",
+    "admin": "An admin reads the activity log and resets the workspace, but cannot approve a "
+    "draft work order.",
 }
 
 GROUPING_NOTES = {
@@ -86,7 +104,19 @@ def repair_line(repair_by: str | None, inspected: date | None) -> str:
     return f"Repair by {long_date(day)}"
 
 
-def build(*, workspace, guidance, findings, turbines, drafts, work_orders, run) -> dict:
+def log_line(line: dict) -> dict:
+    at = datetime.fromisoformat(line["at"]).astimezone(UTC)
+    what = WORDING[Action(line["action"])]
+    return {
+        "at": f"{at.day} {at:%b}, {at:%H:%M} UTC",
+        "role": line["role"].capitalize(),
+        "what": what[0].upper() + what[1:],
+        "detail": line["detail"] or "",
+        "refused": line["outcome"] == "refused",
+    }
+
+
+def build(*, workspace, guidance, findings, turbines, drafts, work_orders, run, log) -> dict:
     """Everything the template needs, as plain values."""
     severity = severity_levels()
     names = {n: level.get("name", "") for n, level in severity["levels"].items()}
@@ -125,6 +155,12 @@ def build(*, workspace, guidance, findings, turbines, drafts, work_orders, run) 
     count = {s: sum(c["status"] == s for c in cards) for s in ("undecided", "approved", "rejected")}
     owners = {o["id"]: o["name"] for o in workspace["owners"]}
     return {
+        "role": workspace["role"],
+        "roles": ROLES,
+        "role_note": ROLE_NOTES[workspace["role"]],
+        # What the API says this role may do; the page offers nothing else.
+        "may": {action: action in workspace["allowed"] for action in Action},
+        "log": [log_line(line) for line in log],
         "owner_id": workspace["owner_id"],
         "owner_name": owners.get(workspace["owner_id"], ""),
         "owners": workspace["owners"],

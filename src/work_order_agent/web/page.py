@@ -20,8 +20,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from ..api.workspace import set_workspace_cookie
+from ..permissions import Action
 from ..workspaces import COOKIE
-from .view import CREDIT, NOTICES, build
+from .view import CREDIT, NOTICES, build, refused
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -61,6 +62,7 @@ async def show_page(request: Request, token: Token = None, notice: str | None = 
         started = await api.post("/api/workspace")
         started.raise_for_status()
         token = started.cookies.get(COOKIE)
+        workspace = started.json()
         guidance, findings, turbines, drafts, work_orders, run = await asyncio.gather(
             api.get("/api/operating-guidance"),
             api.get("/api/inspection-findings"),
@@ -69,16 +71,21 @@ async def show_page(request: Request, token: Token = None, notice: str | None = 
             api.get("/api/work-orders"),
             api.get("/api/runs/current"),
         )
+        log = None
+        if Action.READ_ACTIVITY in workspace["allowed"]:
+            log = await api.get("/api/activity")
+            log.raise_for_status()
     for answer in (guidance, findings, turbines, drafts, work_orders):
         answer.raise_for_status()
     view = build(
-        workspace=started.json(),
+        workspace=workspace,
         guidance=guidance.json(),
         findings=findings.json(),
         turbines=turbines.json(),
         drafts=drafts.json(),
         work_orders=work_orders.json(),
         run=run.json() if run.status_code == 200 else None,
+        log=log.json() if log else [],
     )
     view["notice"] = NOTICES.get(notice or "")
     response = templates.TemplateResponse(request, "page.html", view)
@@ -91,7 +98,24 @@ async def show_page(request: Request, token: Token = None, notice: str | None = 
 async def switch_owner(request: Request, owner_id: Annotated[str, Form()], token: Token = None):
     async with maintenance_api(request, token) as api:
         answer = await api.put("/api/workspace/owner", json={"owner_id": owner_id})
+    return back({403: refused(Action.SWITCH_OWNER), 409: "busy"}.get(answer.status_code))
+
+
+@router.post("/role")
+async def switch_role(request: Request, role: Annotated[str, Form()], token: Token = None):
+    """Try the page as another role. What each may do is the API's to decide."""
+    async with maintenance_api(request, token) as api:
+        answer = await api.put("/api/workspace/role", json={"role": role})
     return back("busy" if answer.status_code == 409 else None)
+
+
+@router.post("/reset")
+async def reset(request: Request, token: Token = None):
+    async with maintenance_api(request, token) as api:
+        answer = await api.post("/api/workspace/reset")
+    return back(
+        {200: "reset", 403: refused(Action.RESET_WORKSPACE), 409: "busy"}.get(answer.status_code)
+    )
 
 
 @router.post("/run")
@@ -99,7 +123,9 @@ async def start_run(request: Request, token: Token = None):
     """Have the agent draft work orders. The request lasts as long as the run does."""
     async with maintenance_api(request, token) as api:
         answer = await api.post("/api/runs")
-    return back({429: "limit", 502: "failed"}.get(answer.status_code))
+    return back(
+        {403: refused(Action.START_RUN), 429: "limit", 502: "failed"}.get(answer.status_code)
+    )
 
 
 NO_WORKSPACE = HTMLResponse(
@@ -139,6 +165,8 @@ async def approve(
         }
         edits = {name: new for name, (new, old) in typed.items() if new and new != old}
         answer = await api.post(f"/api/draft-work-orders/{draft_id}/approve", json=edits or None)
+    if answer.status_code == 403:
+        return back(refused(Action.APPROVE_DRAFT))  # to the top, where the notice is
     notice = {404: "gone", 409: "decided", 422: "edit"}.get(answer.status_code)
     return back(notice, draft_id)
 
@@ -150,5 +178,7 @@ async def reject(request: Request, draft_id: uuid.UUID, token: Token = None):
         return NO_WORKSPACE
     async with maintenance_api(request, token) as api:
         answer = await api.post(f"/api/draft-work-orders/{draft_id}/reject")
+    if answer.status_code == 403:
+        return back(refused(Action.REJECT_DRAFT))
     notice = {404: "gone", 409: "decided"}.get(answer.status_code)
     return back(notice, None if notice == "gone" else draft_id)
