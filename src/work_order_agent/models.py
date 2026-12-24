@@ -9,11 +9,13 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     UniqueConstraint,
     func,
@@ -22,7 +24,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 UNDECIDED, APPROVED, REJECTED = "undecided", "approved", "rejected"
-PLANNER = "planner"
+VIEWER, PLANNER, ADMIN = "viewer", "planner", "admin"
+DONE, REFUSED = "done", "refused"
 RUNNING, AWAITING_PLANNER, COMPLETE, FAILED = "running", "awaiting_planner", "complete", "failed"
 
 SEVERITY_CHECK = "severity_level BETWEEN 1 AND 5"
@@ -94,10 +97,15 @@ class Workspace(Base):
     """One visitor's private copy of the sample data, found by the hash of their cookie."""
 
     __tablename__ = "workspaces"
+    __table_args__ = (
+        CheckConstraint(f"role IN ('{VIEWER}', '{PLANNER}', '{ADMIN}')", name="workspaces_role"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     token_hash: Mapped[str] = mapped_column(unique=True)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("owners.id"))
+    # The role its guest is trying. Python-side too, so a new workspace has it before a reload.
+    role: Mapped[str] = mapped_column(default=PLANNER, server_default=PLANNER)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
@@ -221,6 +229,24 @@ class Approval(Base):
     edits: Mapped[dict | None] = mapped_column(JSONB)
     actor: Mapped[str]
     decided_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Activity(Base):
+    """One line of a workspace's activity log. Lines are added, never changed."""
+
+    __tablename__ = "activity"
+    __table_args__ = (
+        CheckConstraint(f"outcome IN ('{DONE}', '{REFUSED}')", name="activity_outcome"),
+        Index("activity_workspace", "workspace_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    role: Mapped[str]
+    action: Mapped[str]
+    outcome: Mapped[str]
+    detail: Mapped[str | None]
+    at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class Run(Base):

@@ -6,6 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..permissions import Action
+
+Role = Literal["viewer", "planner", "admin"]
 SeverityLevel = Annotated[int, Field(ge=1, le=5, description="1 (cosmetic) to 5 (stop).")]
 
 
@@ -118,10 +121,24 @@ class GuidanceOut(BaseModel):
 class WorkspaceOut(BaseModel):
     owner_id: str | None = Field(description="The owner whose operating guidance applies.")
     owners: list[OwnerOut]
+    role: Role = Field(description="The role being tried in this workspace.")
+    allowed: list[Action] = Field(description="What that role may do, besides reading.")
 
 
 class OwnerChoice(BaseModel):
     owner_id: str
+
+
+class RoleChoice(BaseModel):
+    role: Role
+
+
+class ActivityOut(Out):
+    role: Role = Field(description="The role in which it was done or tried.")
+    action: Action
+    outcome: Literal["done", "refused"]
+    detail: str | None = Field(description="What it was done to, if anything.")
+    at: datetime
 
 
 class RunOut(Out):

@@ -7,7 +7,9 @@ from typing import Annotated
 from fastapi import Cookie, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from ..activity import refuse
 from ..models import Workspace
+from ..permissions import Action, may
 from ..workspaces import COOKIE, find_workspace
 
 AFTER_COMMIT = "after_commit"  # session.info key: calls to make once the request commits
@@ -16,6 +18,8 @@ NO_WORKSPACE = {
     401: {"description": "No workspace cookie, or one that matches no workspace."},
     503: {"description": "The service has no database configured."},
 }
+
+REFUSED_ROLE = {403: {"description": "The workspace's role may not do this."}}
 
 
 def get_session(request: Request) -> Iterator[Session]:
@@ -48,3 +52,14 @@ def current_workspace(
 
 
 CurrentWorkspace = Annotated[Workspace, Depends(current_workspace)]
+
+
+def allowed_to(action: Action):
+    """The caller's workspace, if its role may take this action; otherwise a logged 403."""
+
+    def check(request: Request, workspace: CurrentWorkspace) -> Workspace:
+        if not may(workspace.role, action):
+            refuse(request.app.state.sessions, workspace, action)
+        return workspace
+
+    return Depends(check)

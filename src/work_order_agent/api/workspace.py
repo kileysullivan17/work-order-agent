@@ -2,9 +2,11 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, HTTPException, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from ..models import Owner, Run
+from ..activity import record
+from ..models import DraftWorkOrder, Owner, Run, Workspace
+from ..permissions import Action, allowed
 from ..settings import get_settings
 from ..workspaces import (
     COOKIE,
@@ -13,16 +15,30 @@ from ..workspaces import (
     find_workspace,
     remove_idle_workspaces,
 )
-from .deps import NO_WORKSPACE, CurrentWorkspace, DbSession
+from .deps import NO_WORKSPACE, REFUSED_ROLE, CurrentWorkspace, DbSession, allowed_to
 from .runs import in_progress, lock_workspace
-from .schemas import OwnerChoice, WorkspaceOut
+from .schemas import OwnerChoice, RoleChoice, WorkspaceOut
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
 
 
 def describe(session, workspace) -> WorkspaceOut:
     owners = session.scalars(select(Owner).order_by(Owner.id)).all()
-    return WorkspaceOut(owner_id=workspace.owner_id, owners=owners)
+    return WorkspaceOut(
+        owner_id=workspace.owner_id,
+        owners=owners,
+        role=workspace.role,
+        allowed=allowed(workspace.role),
+    )
+
+
+def hold_still(session, workspace, why: str) -> None:
+    """Lock the workspace, and refuse with 409 while the agent is running in it."""
+    lock_workspace(session, workspace)
+    now = datetime.now(UTC)
+    runs = session.scalars(select(Run).where(Run.workspace_id == workspace.id)).all()
+    if any(in_progress(run, now) for run in runs):
+        raise HTTPException(409, f"A run is in progress; {why} when it has stopped")
 
 
 def set_workspace_cookie(response: Response, token: str) -> None:
@@ -56,7 +72,7 @@ def start_workspace(
     token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
 ) -> WorkspaceOut:
     """Give the caller a private workspace: their own copy of the inspection campaign,
-    found by a cookie. There is no sign-in.
+    found by a cookie. There is no sign-in. It starts in the planner's role.
 
     A caller who already has one keeps it. A workspace not used for seven days is
     deleted with everything in it.
@@ -73,8 +89,8 @@ def start_workspace(
 
 @router.get("", summary="Read the workspace", responses=NO_WORKSPACE)
 def get_workspace(session: DbSession, workspace: CurrentWorkspace) -> WorkspaceOut:
-    """Which owner's operating guidance applies in this workspace, and the owners to
-    choose from.
+    """Which owner's operating guidance applies in this workspace, the owners to choose
+    from, and the role being tried with what it may do.
     """
     return describe(session, workspace)
 
@@ -83,13 +99,16 @@ def get_workspace(session: DbSession, workspace: CurrentWorkspace) -> WorkspaceO
     "/owner",
     summary="Choose the owner",
     responses=NO_WORKSPACE
+    | REFUSED_ROLE
     | {
         409: {"description": "A run of the agent is in progress in this workspace."},
         422: {"description": "No such owner."},
     },
 )
 def choose_owner(
-    body: OwnerChoice, session: DbSession, workspace: CurrentWorkspace
+    body: OwnerChoice,
+    session: DbSession,
+    workspace: Annotated[Workspace, allowed_to(Action.SWITCH_OWNER)],
 ) -> WorkspaceOut:
     """View the same inspection campaign under another owner's operating guidance.
 
@@ -98,12 +117,46 @@ def choose_owner(
     the agent is in progress, because the run saves its drafts under the owner it
     started with.
     """
-    if session.get(Owner, body.owner_id) is None:
+    owner = session.get(Owner, body.owner_id)
+    if owner is None:
         raise HTTPException(422, "No such owner")
-    lock_workspace(session, workspace)
-    now = datetime.now(UTC)
-    runs = session.scalars(select(Run).where(Run.workspace_id == workspace.id)).all()
-    if any(in_progress(run, now) for run in runs):
-        raise HTTPException(409, "A run is in progress; switch the owner when it has stopped")
-    workspace.owner_id = body.owner_id
+    hold_still(session, workspace, "switch the owner")
+    if workspace.owner_id != owner.id:
+        workspace.owner_id = owner.id
+        record(session, workspace, Action.SWITCH_OWNER, f"to {owner.name}")
+    return describe(session, workspace)
+
+
+BUSY = {409: {"description": "A run of the agent is in progress in this workspace."}}
+
+
+@router.put("/role", summary="Try another role", responses=NO_WORKSPACE | BUSY)
+def choose_role(
+    body: RoleChoice,
+    session: DbSession,
+    workspace: Annotated[Workspace, allowed_to(Action.SWITCH_ROLE)],
+) -> WorkspaceOut:
+    """Try this workspace as a viewer, a planner or an admin. A guest may always switch,
+    because the workspace is their own copy. The role cannot change while a run of the
+    agent is in progress, because the run acts in it.
+    """
+    hold_still(session, workspace, "switch the role")
+    if workspace.role != body.role:
+        record(session, workspace, Action.SWITCH_ROLE, f"to {body.role}")
+        workspace.role = body.role
+    return describe(session, workspace)
+
+
+@router.post("/reset", summary="Reset the workspace", responses=NO_WORKSPACE | REFUSED_ROLE | BUSY)
+def reset_workspace(
+    session: DbSession, workspace: Annotated[Workspace, allowed_to(Action.RESET_WORKSPACE)]
+) -> WorkspaceOut:
+    """Remove every draft work order, work order and run in this workspace, under every
+    owner. The inspection findings and the activity log stay. For an admin.
+    """
+    hold_still(session, workspace, "reset the workspace")
+    # Work orders, approvals and the links to findings go with their drafts.
+    session.execute(delete(DraftWorkOrder).where(DraftWorkOrder.workspace_id == workspace.id))
+    session.execute(delete(Run).where(Run.workspace_id == workspace.id))
+    record(session, workspace, Action.RESET_WORKSPACE)
     return describe(session, workspace)

@@ -1,0 +1,61 @@
+"""Who may do what: the one table every role check reads.
+
+Everyone with a workspace may read it. Only a planner decides drafts; an admin runs the
+system and cannot approve a repair. The agent still acts with the planner's workspace
+cookie, so a planner may also create drafts until the agent has credentials of its own.
+"""
+
+from enum import StrEnum
+
+from .models import ADMIN, PLANNER, VIEWER
+
+ROLES = (VIEWER, PLANNER, ADMIN)
+
+
+class Action(StrEnum):
+    SWITCH_ROLE = "switch_role"
+    START_RUN = "start_run"
+    SWITCH_OWNER = "switch_owner"
+    CREATE_DRAFT = "create_draft"
+    APPROVE_DRAFT = "approve_draft"
+    REJECT_DRAFT = "reject_draft"
+    READ_ACTIVITY = "read_activity"
+    RESET_WORKSPACE = "reset_workspace"
+
+
+ROLES_FOR: dict[Action, tuple[str, ...]] = {
+    Action.SWITCH_ROLE: ROLES,
+    Action.START_RUN: (PLANNER,),
+    Action.SWITCH_OWNER: (PLANNER, ADMIN),
+    Action.CREATE_DRAFT: (PLANNER,),
+    Action.APPROVE_DRAFT: (PLANNER,),
+    Action.REJECT_DRAFT: (PLANNER,),
+    Action.READ_ACTIVITY: (ADMIN,),
+    Action.RESET_WORKSPACE: (ADMIN,),
+}
+
+# As a person reads it: in a refusal, and in the activity log.
+WORDING: dict[Action, str] = {
+    Action.SWITCH_ROLE: "switch the role",
+    Action.START_RUN: "start the agent",
+    Action.SWITCH_OWNER: "switch the owner",
+    Action.CREATE_DRAFT: "create a draft work order",
+    Action.APPROVE_DRAFT: "approve a draft work order",
+    Action.REJECT_DRAFT: "reject a draft work order",
+    Action.READ_ACTIVITY: "read the activity log",
+    Action.RESET_WORKSPACE: "reset the workspace",
+}
+
+
+def may(role: str, action: Action) -> bool:
+    return role in ROLES_FOR[action]
+
+
+def allowed(role: str) -> list[Action]:
+    return [action for action in Action if may(role, action)]
+
+
+def refusal(action: Action) -> str:
+    """Who can do it instead, in one sentence."""
+    who = " or ".join(f"{'an' if r == ADMIN else 'a'} {r}" for r in ROLES_FOR[action])
+    return f"Only {who} can {WORDING[action]}."
