@@ -416,7 +416,8 @@ def test_each_decision_button_says_which_draft_it_decides(page):
 def test_the_chosen_owner_is_marked_as_current_not_as_a_toggle(page):
     markup = page.get("/").text
     assert "aria-pressed" not in markup
-    chosen = re.findall(r'<button[^>]*aria-current="true"[^>]*>(.*?)</button>', markup, re.S)
+    current = r'<button[^>]*name="owner_id"[^>]*aria-current="true"[^>]*>(.*?)</button>'
+    chosen = re.findall(current, markup, re.S)
     assert [text_of(b) for b in chosen] == ["Owner A"]
 
 
@@ -448,3 +449,72 @@ def test_text_and_focus_colours_keep_their_contrast(page):
     for surface in ("mist", "sheet", "panel", "decided"):
         assert contrast(colour["focus"], colour[surface]) >= 3, surface
         assert contrast(colour["field-edge"], colour[surface]) >= 3, surface
+
+
+def as_role(page, role: str) -> str:
+    """The page after switching to a role with the header's own form."""
+    r = page.post("/role", data={"role": role})
+    assert r.status_code == 200
+    return r.text
+
+
+def test_a_guest_starts_as_planner_and_the_switch_marks_the_current_role(page):
+    current = r'<button[^>]*name="role"[^>]*aria-current="true"[^>]*>(.*?)</button>'
+    assert re.findall(current, page.get("/").text, re.S) == ["Planner"]
+    for role in ("viewer", "admin", "planner"):
+        assert re.findall(current, as_role(page, role), re.S) == [role.capitalize()]
+
+
+def test_a_viewer_reads_the_drafts_and_is_offered_no_action(page):
+    page.post("/run")
+    markup = as_role(page, "viewer")
+    assert re.findall(r'<form[^>]*action="([^"]+)"', markup) == ["/role"]
+    seen = text_of(markup)
+    assert "Only a planner can approve or reject it" in seen
+    assert "until a planner approves it" in seen
+    assert "Activity log" not in seen
+    assert drafts(page)[0]["title"] in seen
+
+
+def test_a_viewer_with_no_drafts_is_told_who_starts_the_agent(page):
+    seen = text_of(as_role(page, "viewer"))
+    assert "No draft work orders yet" in seen
+    assert "Only a planner can start the agent" in seen
+
+
+def test_an_admin_sees_the_log_and_the_reset_and_cannot_decide(page):
+    page.post("/run")
+    first, _ = drafts(page)
+    page.post(f"/drafts/{first['id']}/approve")
+    markup = as_role(page, "admin")
+    assert set(re.findall(r'<form[^>]*action="([^"]+)"', markup)) == {"/role", "/reset", "/owner"}
+    seen = text_of(markup)
+    assert "Activity log" in seen
+    assert f"Approve a draft work order: {first['turbine_id']}: {first['title']}" in seen
+
+
+def test_a_refused_action_says_which_role_it_needs_and_reaches_the_log(page):
+    page.post("/run")
+    draft = drafts(page)[0]
+    as_role(page, "admin")
+    for action in ("approve", "reject"):
+        r = page.post(f"/drafts/{draft['id']}/{action}")
+        assert "#" not in r.history[0].headers["location"]  # the notice is at the top
+        assert f"Only a planner can {action} a draft work order" in text_of(r.text)
+    assert "Only a planner can start the agent" in text_of(page.post("/run").text)
+    assert text_of(page.get("/").text).count("Refused") == 3
+    assert drafts(page)[0]["status"] == "undecided"
+
+    as_role(page, "viewer")
+    assert "Only an admin can reset the workspace" in text_of(page.post("/reset").text)
+    r = page.post("/owner", data={"owner_id": "owner-b"})
+    assert "Only a planner or an admin can switch the owner" in text_of(r.text)
+
+
+def test_a_reset_from_the_page_starts_the_workspace_over(page):
+    page.post("/run")
+    as_role(page, "admin")
+    r = page.post("/reset")
+    assert "The workspace is reset" in text_of(r.text)
+    assert drafts(page) == []
+    assert 'action="/run"' in as_role(page, "planner")

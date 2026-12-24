@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..activity import record
 from ..models import (
     APPROVED,
     PLANNER,
@@ -19,8 +20,16 @@ from ..models import (
     WorkOrder,
     Workspace,
 )
+from ..permissions import Action
 from ..workspaces import COOKIE
-from .deps import AFTER_COMMIT, NO_WORKSPACE, CurrentWorkspace, DbSession
+from .deps import (
+    AFTER_COMMIT,
+    NO_WORKSPACE,
+    REFUSED_ROLE,
+    CurrentWorkspace,
+    DbSession,
+    allowed_to,
+)
 from .schemas import DraftWorkOrderIn, DraftWorkOrderOut, Edits, WorkOrderOut
 
 router = APIRouter(prefix="/draft-work-orders", tags=["draft work orders"], responses=NO_WORKSPACE)
@@ -88,12 +97,15 @@ def list_drafts(session: DbSession, workspace: CurrentWorkspace) -> list[DraftWo
     "",
     status_code=201,
     summary="Propose a draft work order",
-    responses={
+    responses=REFUSED_ROLE
+    | {
         409: {"description": "A finding is already in a draft, or no owner is chosen."},
     },
 )
 def create_draft(
-    body: DraftWorkOrderIn, session: DbSession, workspace: CurrentWorkspace
+    body: DraftWorkOrderIn,
+    session: DbSession,
+    workspace: Annotated[Workspace, allowed_to(Action.CREATE_DRAFT)],
 ) -> DraftWorkOrderOut:
     """Propose repairing one or more inspection findings on one turbine.
 
@@ -153,13 +165,13 @@ def get_draft(
 @router.post(
     "/{draft_work_order_id}/approve",
     summary="Approve a draft work order",
-    responses=NOT_FOUND | DECIDED,
+    responses=NOT_FOUND | DECIDED | REFUSED_ROLE,
 )
 def approve_draft(
     draft_work_order_id: uuid.UUID,
     request: Request,
     session: DbSession,
-    workspace: CurrentWorkspace,
+    workspace: Annotated[Workspace, allowed_to(Action.APPROVE_DRAFT)],
     edits: Annotated[Edits | None, Body()] = None,
 ) -> WorkOrderOut:
     """The maintenance planner's approval: turns the draft work order into a work order,
@@ -190,6 +202,7 @@ def approve_draft(
         repair_by=edits.repair_by if "repair_by" in changed else draft.repair_by,
     )
     draft.status = APPROVED
+    record(session, workspace, Action.APPROVE_DRAFT, f"{draft.turbine_id}: {work_order.title}")
     session.add_all(
         [
             work_order,
@@ -210,13 +223,13 @@ def approve_draft(
 @router.post(
     "/{draft_work_order_id}/reject",
     summary="Reject a draft work order",
-    responses=NOT_FOUND | DECIDED,
+    responses=NOT_FOUND | DECIDED | REFUSED_ROLE,
 )
 def reject_draft(
     draft_work_order_id: uuid.UUID,
     request: Request,
     session: DbSession,
-    workspace: CurrentWorkspace,
+    workspace: Annotated[Workspace, allowed_to(Action.REJECT_DRAFT)],
 ) -> DraftWorkOrderOut:
     """The maintenance planner turns the draft work order down. No work order is created.
 
@@ -229,6 +242,7 @@ def reject_draft(
     tell_the_agent(request, session)
     if draft.status == UNDECIDED:
         draft.status = REJECTED
+        record(session, workspace, Action.REJECT_DRAFT, f"{draft.turbine_id}: {draft.title}")
         session.add(
             Approval(
                 workspace_id=workspace.id,

@@ -35,6 +35,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..activity import record, refuse
 from ..agent.graph import build_graph
 from ..client import MaintenanceClient
 from ..models import (
@@ -45,10 +46,12 @@ from ..models import (
     UNDECIDED,
     DraftWorkOrder,
     ExampleRun,
+    Owner,
     Run,
     RunDay,
     Workspace,
 )
+from ..permissions import Action, may
 from ..workspaces import COOKIE, find_workspace
 from .deps import NO_WORKSPACE, CurrentWorkspace, DbSession
 from .schemas import RunOut
@@ -155,6 +158,8 @@ def begin(
         workspace = find_workspace(session, token, now)
         if workspace is None:
             raise HTTPException(401, "No workspace: POST /api/workspace first")
+        if not may(workspace.role, Action.START_RUN):
+            refuse(sessions, workspace, Action.START_RUN)
         lock_workspace(session, workspace)
         if workspace.owner_id is None:
             raise HTTPException(409, "Choose an owner first: PUT /api/workspace/owner")
@@ -184,6 +189,7 @@ def begin(
             workspace_id=workspace.id, owner_id=workspace.owner_id, status=RUNNING, started_at=now
         )
         session.add(run)
+        record(session, workspace, Action.START_RUN, session.get(Owner, workspace.owner_id).name)
         session.flush()
         return Begun(RunOut.model_validate(run), new=True, example=example)
 
@@ -310,7 +316,10 @@ def resume_after_decision(app, token: str) -> None:
     summary="Start a run of the agent",
     responses={
         200: {"description": "This workspace already has a run under its owner; it is returned."},
-        403: {"description": "An eval gate key was sent, and it is not the one the service holds."},
+        403: {
+            "description": "The workspace's role may not start a run, or an eval gate key was "
+            "sent that is not the one the service holds."
+        },
         409: {"description": "No owner is chosen for this workspace."},
         429: {"description": "The day's limit on new runs is reached and no example is stored."},
         502: {"description": "The run failed part way; it can be started again."},

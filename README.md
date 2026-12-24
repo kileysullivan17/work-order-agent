@@ -33,7 +33,24 @@ uv run alembic upgrade head               # create the tables
 uv run python -m work_order_agent.seed    # load the turbines, owners and campaign
 ```
 
-There is no sign-in. `POST /api/workspace` gives each visitor a private copy of the sample data, found by a cookie and deleted after seven days unused. Only the maintenance planner's request approves a draft work order; the agent's `MaintenanceClient` has no call for it.
+There is no sign-in yet. `POST /api/workspace` gives each visitor a private copy of the sample data, found by a cookie and deleted after seven days unused. Only the maintenance planner's request approves a draft work order; the agent's `MaintenanceClient` has no call for it.
+
+### Roles
+
+A guest tries the service as a viewer, a planner or an admin, and starts as a planner. `PUT /api/workspace/role` switches. The API checks the role on every request and answers 403 when it may not act, whatever the page shows.
+
+| | Viewer | Planner | Admin |
+| --- | --- | --- | --- |
+| Read findings, guidance, drafts and work orders | Yes | Yes | Yes |
+| Start a run of the agent | No | Yes | No |
+| Switch the owner | No | Yes | Yes |
+| Approve, edit or reject a draft | No | Yes | No |
+| Read the activity log | No | No | Yes |
+| Reset the workspace | No | No | Yes |
+
+`src/work_order_agent/permissions.py` holds the table, and `tests/api/test_roles.py` sends a real request for every endpoint in every role. The activity log records what was done and what was refused.
+
+One limit for now: the agent acts with the planner's workspace cookie, so a planner may also create drafts, and it is the agent's client, not the server, that keeps the agent from approving. The [design](docs/superpowers/specs/2026-12-24-sign-in-and-roles-design.md) gives the agent credentials of its own.
 
 The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and are skipped when it is unset.
 
@@ -44,6 +61,7 @@ The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and
 - It lists the draft work orders in the order the API gives them: those that stop a turbine first, then by priority score.
 - Each one shows its turbine, its inspection findings with their severity levels, the priority score, the operating guidance that forced it if any, and the agent's explanation.
 - The planner approves, edits and approves, or rejects. Only what the planner changed in the form is recorded as an edit.
+- The switch in the header changes the role. The page offers only what the API says that role may do.
 - The owner switch shows the same inspection campaign under the other owner's operating guidance.
 - The page carries the dataset credit and says that the inspection findings are invented.
 

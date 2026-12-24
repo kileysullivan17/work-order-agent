@@ -45,3 +45,23 @@ _Avoid_: category, grade, damage class
 **Operating guidance**:
 A turbine owner's rule for what each severity level requires, such as how soon a repair must happen or when the turbine must stop. Owners differ on this even when they share the five levels.
 _Avoid_: policy, SLA, rules
+
+**Role**:
+What a person may do in a workspace: viewer, planner or admin. The API enforces it on every request.
+_Avoid_: permission level, access tier
+
+**Viewer**:
+The role that reads everything and changes nothing.
+_Avoid_: read-only account
+
+**Admin**:
+The role that reads the activity log and resets the workspace. An admin never decides a draft work order.
+_Avoid_: superuser, administrator
+
+**Guest**:
+A visitor who has not signed in and tries the roles in a private workspace.
+_Avoid_: anonymous account
+
+**Activity log**:
+What was done in a workspace, in which role, and what was refused.
+_Avoid_: audit trail
