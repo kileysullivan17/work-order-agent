@@ -9,8 +9,10 @@ from .agent.tracing import make_tracer
 from .api import router as api_router
 from .api.runs import resume_after_decision
 from .db import make_sessions
+from .entra import make_entra
 from .settings import get_settings
 from .web import router as web_router
+from .web.sign_in import router as sign_in_router
 
 FROM_SETTINGS = "from settings"
 
@@ -33,6 +35,7 @@ def create_app(database_url: str | None = FROM_SETTINGS) -> FastAPI:
     app.state.tracer = make_tracer(settings)
     app.state.daily_run_cap = settings.daily_run_cap
     app.state.eval_gate_key = settings.eval_gate_key
+    app.state.entra = make_entra(settings)
     app.state.checkpoints_ready = False
     # A planner decision saved through the maintenance API resumes the agent's run.
     app.state.on_decision = resume_after_decision
@@ -44,6 +47,7 @@ def create_app(database_url: str | None = FROM_SETTINGS) -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(web_router)
+    app.include_router(sign_in_router)
     return app
 
 

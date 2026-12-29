@@ -21,11 +21,11 @@ from ..models import (
     Workspace,
 )
 from ..permissions import Action
-from ..workspaces import COOKIE
 from .deps import (
     AFTER_COMMIT,
     NO_WORKSPACE,
     REFUSED_ROLE,
+    CallerToken,
     CurrentWorkspace,
     DbSession,
     allowed_to,
@@ -60,14 +60,13 @@ def own_draft(
     return draft
 
 
-def tell_the_agent(request: Request, session: Session) -> None:
+def tell_the_agent(request: Request, session: Session, token: str | None) -> None:
     """Once this decision is saved, let the agent's run for this workspace look again.
 
     The maintenance API knows nothing about the agent beyond this call: the service
     registers what to do, and a maintenance system with no agent registers nothing.
     """
     on_decision = getattr(request.app.state, "on_decision", None)
-    token = request.cookies.get(COOKIE)
     if on_decision and token:
         session.info.setdefault(AFTER_COMMIT, []).append(lambda: on_decision(request.app, token))
 
@@ -171,6 +170,7 @@ def approve_draft(
     draft_work_order_id: uuid.UUID,
     request: Request,
     session: DbSession,
+    token: CallerToken,
     workspace: Annotated[Workspace, allowed_to(Action.APPROVE_DRAFT)],
     edits: Annotated[Edits | None, Body()] = None,
 ) -> WorkOrderOut:
@@ -184,7 +184,7 @@ def approve_draft(
     draft = own_draft(session, workspace, draft_work_order_id, lock=True)
     if draft.status == REJECTED:
         raise HTTPException(409, "This draft work order was rejected")
-    tell_the_agent(request, session)
+    tell_the_agent(request, session, token)
     if draft.status == APPROVED:
         return session.scalars(
             select(WorkOrder).where(WorkOrder.draft_work_order_id == draft.id)
@@ -229,6 +229,7 @@ def reject_draft(
     draft_work_order_id: uuid.UUID,
     request: Request,
     session: DbSession,
+    token: CallerToken,
     workspace: Annotated[Workspace, allowed_to(Action.REJECT_DRAFT)],
 ) -> DraftWorkOrderOut:
     """The maintenance planner turns the draft work order down. No work order is created.
@@ -239,7 +240,7 @@ def reject_draft(
     draft = own_draft(session, workspace, draft_work_order_id, lock=True)
     if draft.status == APPROVED:
         raise HTTPException(409, "This draft work order was approved")
-    tell_the_agent(request, session)
+    tell_the_agent(request, session, token)
     if draft.status == UNDECIDED:
         draft.status = REJECTED
         record(session, workspace, Action.REJECT_DRAFT, f"{draft.turbine_id}: {draft.title}")

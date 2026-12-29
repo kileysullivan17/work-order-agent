@@ -26,9 +26,9 @@ def refused(action: Action) -> str:
 
 
 NOTICES = {
-    refused(a): f"{refusal(a)} Switch roles at the top of the page to try it." for a in Action
-}
-NOTICES |= {
+    "sign-in-failed": "Sign-in did not finish, so you are not signed in. Try again.",
+    "no-role": "You are not signed in, because your account has no role here, or more than "
+    "one. Ask whoever manages the directory to give it one.",
     "limit": "Today's limit on new runs is reached, and no example run is stored for this "
     "owner yet. Try again tomorrow.",
     "failed": "The run failed part way. Nothing is lost: start it again below.",
@@ -40,6 +40,15 @@ NOTICES |= {
     "repair-by date, then approve again.",
     "decided": "That draft work order was already decided.",
 }
+
+
+def notice_text(key: str | None, signed_in: bool) -> str | None:
+    for action in Action:
+        if key == refused(action):
+            hint = "" if signed_in else " Switch roles at the top of the page to try it."
+            return refusal(action, signed_in) + hint
+    return NOTICES.get(key or "")
+
 
 ROLE_NOTES = {
     "viewer": "A viewer can read everything and change nothing.",
@@ -110,6 +119,7 @@ def log_line(line: dict) -> dict:
     return {
         "at": f"{at.day} {at:%b}, {at:%H:%M} UTC",
         "role": line["role"].capitalize(),
+        "person": line["person"],
         "what": what[0].upper() + what[1:],
         "detail": line["detail"] or "",
         "refused": line["outcome"] == "refused",
@@ -155,6 +165,7 @@ def build(*, workspace, guidance, findings, turbines, drafts, work_orders, run, 
     count = {s: sum(c["status"] == s for c in cards) for s in ("undecided", "approved", "rejected")}
     owners = {o["id"]: o["name"] for o in workspace["owners"]}
     return {
+        "person": workspace["person"],
         "role": workspace["role"],
         "roles": ROLES,
         "role_note": ROLE_NOTES[workspace["role"]],

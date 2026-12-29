@@ -62,6 +62,14 @@ _Avoid_: superuser, administrator
 A visitor who has not signed in and tries the roles in a private workspace.
 _Avoid_: anonymous account
 
+**Signed-in person**:
+Someone from the project's Entra directory, acting in the one role Entra gives them.
+_Avoid_: member, account holder
+
+**Team workspace**:
+The one workspace that every signed-in person shares. It is never deleted for being idle.
+_Avoid_: organization, tenant workspace
+
 **Activity log**:
 What was done in a workspace, in which role, and what was refused.
 _Avoid_: audit trail

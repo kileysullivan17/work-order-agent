@@ -121,7 +121,8 @@ class GuidanceOut(BaseModel):
 class WorkspaceOut(BaseModel):
     owner_id: str | None = Field(description="The owner whose operating guidance applies.")
     owners: list[OwnerOut]
-    role: Role = Field(description="The role being tried in this workspace.")
+    person: str | None = Field(description="Who is signed in. Empty for a guest.")
+    role: Role = Field(description="The signed-in person's role, or the one a guest is trying.")
     allowed: list[Action] = Field(description="What that role may do, besides reading.")
 
 
@@ -134,6 +135,7 @@ class RoleChoice(BaseModel):
 
 
 class ActivityOut(Out):
+    person: str | None = Field(description="Who did or tried it. Empty for a guest.")
     role: Role = Field(description="The role in which it was done or tried.")
     action: Action
     outcome: Literal["done", "refused"]

@@ -19,6 +19,7 @@ from sqlalchemy import (
     Index,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -94,20 +95,56 @@ class CampaignFinding(Base):
 
 
 class Workspace(Base):
-    """One visitor's private copy of the sample data, found by the hash of their cookie."""
+    """A private copy of the sample data: a guest's, found by the hash of their cookie, or
+    the one team workspace that everyone who signs in shares.
+    """
 
     __tablename__ = "workspaces"
     __table_args__ = (
         CheckConstraint(f"role IN ('{VIEWER}', '{PLANNER}', '{ADMIN}')", name="workspaces_role"),
+        Index("workspaces_one_team", "team", unique=True, postgresql_where=text("team")),
     )
+    # Who is acting in this request, set when a sign-in finds the workspace. Not a column.
+    signed_in = None
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     token_hash: Mapped[str] = mapped_column(unique=True)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("owners.id"))
     # The role its guest is trying. Python-side too, so a new workspace has it before a reload.
     role: Mapped[str] = mapped_column(default=PLANNER, server_default=PLANNER)
+    team: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+    @property
+    def acting_role(self) -> str:
+        """The role this request acts in: the signed-in person's, or the one a guest tries."""
+        return self.signed_in.role if self.signed_in else self.role
+
+    @property
+    def person(self) -> str | None:
+        return self.signed_in.name if self.signed_in else None
+
+
+class SignIn(Base):
+    """One person signed in through Entra, until it expires or they sign out.
+
+    The role is the one in their token when they signed in. No email address is kept.
+    """
+
+    __tablename__ = "sign_ins"
+    __table_args__ = (
+        CheckConstraint(f"role IN ('{VIEWER}', '{PLANNER}', '{ADMIN}')", name="sign_ins_role"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    person_id: Mapped[str]
+    name: Mapped[str]
+    role: Mapped[str]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
 
 
 class InspectionFinding(Base):
@@ -246,6 +283,7 @@ class Activity(Base):
     action: Mapped[str]
     outcome: Mapped[str]
     detail: Mapped[str | None]
+    person: Mapped[str | None]  # empty for a guest
     at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 

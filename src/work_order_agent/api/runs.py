@@ -24,7 +24,7 @@ from typing import Annotated
 
 import anyio.from_thread
 import httpx
-from fastapi import APIRouter, Cookie, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
@@ -53,7 +53,7 @@ from ..models import (
 )
 from ..permissions import Action, may
 from ..workspaces import COOKIE, find_workspace
-from .deps import NO_WORKSPACE, CurrentWorkspace, DbSession
+from .deps import NO_WORKSPACE, CallerToken, CurrentWorkspace, DbSession
 from .schemas import RunOut
 
 log = logging.getLogger(__name__)
@@ -158,7 +158,7 @@ def begin(
         workspace = find_workspace(session, token, now)
         if workspace is None:
             raise HTTPException(401, "No workspace: POST /api/workspace first")
-        if not may(workspace.role, Action.START_RUN):
+        if not may(workspace.acting_role, Action.START_RUN):
             refuse(sessions, workspace, Action.START_RUN)
         lock_workspace(session, workspace)
         if workspace.owner_id is None:
@@ -329,7 +329,7 @@ def resume_after_decision(app, token: str) -> None:
 async def start_run(
     request: Request,
     response: Response,
-    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
+    token: CallerToken,
     gate_key: GateKey = None,
 ) -> RunOut:
     """Have the agent turn this workspace's inspection findings into draft work orders

@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # Held by the eval gate alone. A run started with it takes no place under the daily
     # cap, and the gate can have it stored as the example. Unset: no run is a gate run.
     eval_gate_key: str | None = None
+    # Microsoft sign-in, on only when the first three are set. The secret is for your own
+    # machine; the deployed service proves itself with its Google identity instead.
+    entra_tenant_id: str | None = None
+    entra_client_id: str | None = None
+    entra_redirect_uri: str | None = None
+    entra_client_secret: str | None = None
     port: int = 8080
 
 
