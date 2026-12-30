@@ -16,13 +16,12 @@ from work_order_agent.models import (
 )
 from work_order_agent.workspaces import COOKIE, hash_token
 
-from .conftest import create_draft, draft_body, new_planner
+from .conftest import agent_for, create_draft, draft_body, new_planner
 
-V, P, A = "viewer", "planner", "admin"
+V, P, A, G = "viewer", "planner", "admin", "agent"
 
 # The table in docs/superpowers/specs/2026-12-24-sign-in-and-roles-design.md, written out
-# again so a change to the code alone cannot change what is expected of it. The planner
-# may also create drafts until the agent has credentials of its own.
+# again so a change to the code alone cannot change what is expected of it.
 READS = (
     "/api/turbines",
     "/api/turbines/T01",
@@ -36,17 +35,17 @@ READS = (
     "/api/runs/current",
 )
 TABLE = {
-    **{("get", path, None): {V, P, A} for path in READS},
+    **{("get", path, None): {V, P, A, G} for path in READS},
     ("post", "/api/runs", None): {P},
     ("put", "/api/workspace/owner", '{"owner_id": "owner-b"}'): {P, A},
-    ("post", "/api/draft-work-orders", "draft"): {P},
+    ("post", "/api/draft-work-orders", "draft"): {G},
     ("post", "/api/draft-work-orders/{draft}/approve", None): {P},
     ("post", "/api/draft-work-orders/{draft}/reject", None): {P},
     ("get", "/api/activity", None): {A},
     ("post", "/api/workspace/reset", None): {A},
     ("put", "/api/workspace/role", '{"role": "viewer"}'): {V, P, A},
 }
-CASES = [(*call, role, role in roles) for call, roles in TABLE.items() for role in (V, P, A)]
+CASES = [(*call, role, role in roles) for call, roles in TABLE.items() for role in (V, P, A, G)]
 
 
 def become(client, role: str):
@@ -76,12 +75,18 @@ def test_every_role_can_do_what_the_table_says_and_nothing_else(
     planner, method, path, body, role, allowed
 ):
     draft = create_draft(planner, finding_ids=["F01"])
-    become(planner, role)
+    if role != G:
+        become(planner, role)
     if body == "draft":
         sent = {"json": draft_body(finding_ids=["F02"])}
     else:
         sent = {"content": body, "headers": {"content-type": "application/json"}} if body else {}
-    r = planner.request(method, path.replace("{draft}", draft["id"]), **sent)
+    path = path.replace("{draft}", draft["id"])
+    if role == G:
+        with agent_for(planner) as agent:
+            r = agent.request(method, path, **sent)
+    else:
+        r = planner.request(method, path, **sent)
     if allowed:
         # A run that does not exist yet is a 404, which is still an answer, not a refusal.
         assert r.status_code in (200, 201, 404), r.text

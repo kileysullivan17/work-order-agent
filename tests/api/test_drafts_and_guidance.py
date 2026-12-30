@@ -5,7 +5,7 @@ from alembic.migration import MigrationContext
 
 from work_order_agent.models import Base
 
-from .conftest import create_draft, draft_body
+from .conftest import agent_for, create_draft, draft_body
 
 
 def test_a_draft_reads_back_as_created_and_undecided(planner):
@@ -47,13 +47,15 @@ def test_a_draft_must_name_findings_that_exist_on_its_turbine(planner):
         draft_body(finding_ids=["F01", "F01"]),  # the same finding twice
     ]
     for body in cases:
-        assert planner.post("/api/draft-work-orders", json=body).status_code == 422, body
+        with agent_for(planner) as agent:
+            assert agent.post("/api/draft-work-orders", json=body).status_code == 422, body
     assert planner.get("/api/draft-work-orders").json() == []
 
 
 def test_a_finding_cannot_be_in_two_drafts_under_the_same_owner(planner):
     create_draft(planner, finding_ids=["F01"])
-    r = planner.post("/api/draft-work-orders", json=draft_body(finding_ids=["F01", "F02"]))
+    with agent_for(planner) as agent:
+        r = agent.post("/api/draft-work-orders", json=draft_body(finding_ids=["F01", "F02"]))
     assert r.status_code == 409
     assert len(planner.get("/api/draft-work-orders").json()) == 1
 

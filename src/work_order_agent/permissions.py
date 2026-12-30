@@ -1,14 +1,15 @@
 """Who may do what: the one table every role check reads.
 
 Everyone with a workspace may read it. Only a planner decides drafts; an admin runs the
-system and cannot approve a repair. The agent still acts with the planner's workspace
-cookie, so a planner may also create drafts until the agent has credentials of its own.
+system and cannot approve a repair. Only the agent creates drafts, with credentials of its
+own, and it can do nothing else but read.
 """
 
 from enum import StrEnum
 
-from .models import ADMIN, PLANNER, VIEWER
+from .models import ADMIN, AGENT, PLANNER, VIEWER
 
+# The roles a person can have. The agent's is not one of them.
 ROLES = (VIEWER, PLANNER, ADMIN)
 
 
@@ -27,7 +28,7 @@ ROLES_FOR: dict[Action, tuple[str, ...]] = {
     Action.SWITCH_ROLE: ROLES,
     Action.START_RUN: (PLANNER,),
     Action.SWITCH_OWNER: (PLANNER, ADMIN),
-    Action.CREATE_DRAFT: (PLANNER,),
+    Action.CREATE_DRAFT: (AGENT,),
     Action.APPROVE_DRAFT: (PLANNER,),
     Action.REJECT_DRAFT: (PLANNER,),
     Action.READ_ACTIVITY: (ADMIN,),
@@ -62,5 +63,7 @@ def refusal(action: Action, signed_in: bool = False) -> str:
     """Who can do it instead, in one sentence."""
     if signed_in and action is Action.SWITCH_ROLE:
         return "Your role comes from Microsoft Entra and cannot be switched here."
+    if ROLES_FOR[action] == (AGENT,):
+        return f"Only the agent can {WORDING[action]}."
     who = " or ".join(f"{'an' if r == ADMIN else 'a'} {r}" for r in ROLES_FOR[action])
     return f"Only {who} can {WORDING[action]}."

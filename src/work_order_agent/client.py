@@ -1,8 +1,9 @@
 """The agent's only way into the maintenance system.
 
 The agent reads turbines, inspection findings and operating guidance, and proposes draft
-work orders. Deciding a draft is the maintenance planner's alone, so this class has no
-method for it. To connect the agent to a real maintenance system, replace this class.
+work orders. Deciding a draft is the maintenance planner's alone: this class has no method
+for it, and the API refuses the agent's token if it is tried another way. To connect the
+agent to a real maintenance system, replace this class.
 """
 
 from datetime import date
@@ -12,7 +13,7 @@ import httpx
 
 class MaintenanceClient:
     def __init__(self, http: httpx.AsyncClient) -> None:
-        """`http` must carry the workspace cookie and point at the service's base URL."""
+        """`http` must carry the agent's token and run, and point at the service's base URL."""
         self._http = http
 
     async def _get(self, path: str):

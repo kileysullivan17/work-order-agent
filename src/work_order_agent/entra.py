@@ -68,6 +68,19 @@ class Person:
     role: str
 
 
+async def credential(http: httpx.AsyncClient, secret: str | None = None) -> dict:
+    """What proves to Entra which app is asking: the service's Google identity."""
+    if secret:
+        return {"client_secret": secret}
+    identity = await http.get(
+        GOOGLE_IDENTITY,
+        params={"audience": TOKEN_EXCHANGE},
+        headers={"Metadata-Flavor": "Google"},
+    )
+    identity.raise_for_status()
+    return {"client_assertion_type": ASSERTION_TYPE, "client_assertion": identity.text}
+
+
 class Entra:
     def __init__(
         self,
@@ -130,24 +143,13 @@ class Entra:
             "code": code,
             "redirect_uri": self.redirect_uri,
             "code_verifier": attempt.verifier,
-            **await self._credential(http),
+            **await credential(http, self._secret),
         }
         answer = await http.post(f"{AUTHORITY}/{self.tenant_id}/oauth2/v2.0/token", data=form)
         if answer.status_code != 200:
             said = answer.json()
             raise ValueError(f"Entra answered {said.get('error')} {said.get('error_codes', '')}")
         return answer.json()["id_token"]
-
-    async def _credential(self, http: httpx.AsyncClient) -> dict:
-        if self._secret:
-            return {"client_secret": self._secret}
-        identity = await http.get(
-            GOOGLE_IDENTITY,
-            params={"audience": TOKEN_EXCHANGE},
-            headers={"Metadata-Flavor": "Google"},
-        )
-        identity.raise_for_status()
-        return {"client_assertion_type": ASSERTION_TYPE, "client_assertion": identity.text}
 
     def _check(self, token: str, keys: dict, attempt: Attempt) -> dict:
         key = jwt.PyJWKSet.from_dict(keys)[jwt.get_unverified_header(token)["kid"]]

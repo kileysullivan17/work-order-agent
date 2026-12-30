@@ -128,7 +128,9 @@ async def start_run(request: Request, token: CallerToken):
     async with maintenance_api(request, token) as api:
         answer = await api.post("/api/runs")
     return back(
-        {403: refused(Action.START_RUN), 429: "limit", 502: "failed"}.get(answer.status_code)
+        {403: refused(Action.START_RUN), 429: "limit", 502: "failed", 503: "no-agent"}.get(
+            answer.status_code
+        )
     )
 
 

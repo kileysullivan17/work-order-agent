@@ -5,7 +5,9 @@ skip when it is unset. The test database is emptied and rebuilt from the migrati
 start of each test session, so it must never be the database the service uses.
 """
 
-from datetime import date
+import asyncio
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,10 +18,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from work_order_agent.agent_identity import LocalAgent
+from work_order_agent.api.deps import RUN_HEADER
 from work_order_agent.app import create_app
 from work_order_agent.db import make_engine
+from work_order_agent.models import RUNNING, Run
 from work_order_agent.seed import seed_campaign, seed_owner, seed_turbines
 from work_order_agent.settings import get_settings
+from work_order_agent.workspaces import COOKIE, SIGN_IN_COOKIE, find_workspace
 
 REPO = Path(__file__).parent.parent.parent
 BASE_URL = "https://testserver"  # the workspace cookie is marked Secure
@@ -126,6 +132,7 @@ def app(engine, database_url):
     app.state.grouping_model = None
     app.state.tracer = None
     app.state.entra = None
+    app.state.agent_identity = LocalAgent()
     return app
 
 
@@ -170,7 +177,45 @@ def draft_body(**changes) -> dict:
     return body | changes
 
 
+@contextmanager
+def agent_for(client: TestClient):
+    """The agent, holding its own token, while a run of it is running in the client's
+    workspace. A run already there is borrowed and put back as it was.
+    """
+    token = client.cookies.get(SIGN_IN_COOKIE) or client.cookies.get(COOKIE)
+    sessions = client.app.state.sessions
+    now = datetime.now(UTC)
+    with sessions() as session, session.begin():
+        workspace = find_workspace(session, token, now)
+        where = {"workspace_id": workspace.id, "owner_id": workspace.owner_id}
+        run = session.query(Run).filter_by(**where).one_or_none()
+        before = run.status if run else None
+        if run is None:
+            run = Run(**where, started_at=now)
+            session.add(run)
+        run.status = RUNNING
+        session.flush()
+        run_id = run.id
+    access = asyncio.run(client.app.state.agent_identity.token())
+    headers = {"Authorization": f"Bearer {access}", RUN_HEADER: str(run_id)}
+    try:
+        yield TestClient(client.app, base_url=BASE_URL, headers=headers)
+    finally:
+        with sessions() as session, session.begin():
+            run = session.get(Run, run_id)
+            if run is not None and before is None:
+                session.delete(run)
+            elif run is not None:
+                run.status = before
+
+
+def propose(client: TestClient, **changes):
+    """The agent's answer from the API when it proposes a draft in the client's workspace."""
+    with agent_for(client) as agent:
+        return agent.post("/api/draft-work-orders", json=draft_body(**changes))
+
+
 def create_draft(client: TestClient, **changes) -> dict:
-    r = client.post("/api/draft-work-orders", json=draft_body(**changes))
+    r = propose(client, **changes)
     assert r.status_code == 201, r.text
     return r.json()

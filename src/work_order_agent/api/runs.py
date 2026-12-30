@@ -2,8 +2,9 @@
 their decisions.
 
 A run happens inside the request that starts it. The agent reaches the maintenance API
-through MaintenanceClient over an in-process connection that carries the caller's
-workspace cookie, so it can read and propose in that workspace and nothing else. The run
+through MaintenanceClient over an in-process connection that carries the agent's own
+token and the run's ID, so it can read and propose in that run's workspace and nothing
+else. It never holds the planner's cookie. The run
 stops at the graph's interrupt once the drafts are saved; LangGraph's Postgres
 checkpointer keeps its state until a decision resumes it.
 
@@ -37,6 +38,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..activity import record, refuse
 from ..agent.graph import build_graph
+from ..agent_identity import NoAgentToken
 from ..client import MaintenanceClient
 from ..models import (
     AWAITING_PLANNER,
@@ -52,8 +54,17 @@ from ..models import (
     Workspace,
 )
 from ..permissions import Action, may
-from ..workspaces import COOKIE, find_workspace
-from .deps import NO_WORKSPACE, CallerToken, CurrentWorkspace, DbSession
+from ..workspaces import find_workspace
+from .deps import (
+    NO_WORKSPACE,
+    RUN_HEADER,
+    AgentCall,
+    CallerToken,
+    CurrentWorkspace,
+    DbSession,
+    FromAgent,
+    agent_workspace,
+)
 from .schemas import RunOut
 
 log = logging.getLogger(__name__)
@@ -66,6 +77,7 @@ INTERNAL_URL = "https://maintenance-api.internal"
 STALE_AFTER = timedelta(minutes=5)
 GATE_KEY_HEADER = "X-Eval-Gate-Key"
 NOT_THE_GATE = "This is not the eval gate's key"
+NO_AGENT = "The agent could not get its credentials, so nothing was drafted. Try again soon."
 
 GateKey = Annotated[
     str | None,
@@ -147,7 +159,12 @@ def as_it_stands(session: Session, run: Run) -> Run:
 
 
 def begin(
-    sessions: sessionmaker, token: str | None, cap: int, has_model: bool, gate: bool = False
+    sessions: sessionmaker,
+    token: str | None,
+    cap: int,
+    has_model: bool,
+    gate: bool = False,
+    agent: AgentCall | None = None,
 ) -> Begun:
     """Find the caller's run under the current owner, or record a new one as running.
 
@@ -155,7 +172,10 @@ def begin(
     """
     now = datetime.now(UTC)
     with sessions() as session, session.begin():
-        workspace = find_workspace(session, token, now)
+        if agent is not None:
+            workspace = agent_workspace(session, agent)
+        else:
+            workspace = find_workspace(session, token, now)
         if workspace is None:
             raise HTTPException(401, "No workspace: POST /api/workspace first")
         if not may(workspace.acting_role, Action.START_RUN):
@@ -274,12 +294,13 @@ async def checkpointer(app) -> AsyncIterator[AsyncPostgresSaver]:
         yield saver
 
 
-async def advance(app, token: str, run_id: uuid.UUID, graph_input) -> dict:
-    """Run the graph for one workspace until it stops at the interrupt or ends."""
+async def advance(app, run_id: uuid.UUID, graph_input) -> dict:
+    """Run the graph for one run until it stops at the interrupt or ends."""
     transport = httpx.ASGITransport(app=app)
-    cookies = {COOKIE: token}
+    token = await app.state.agent_identity.token()
+    headers = {"Authorization": f"Bearer {token}", RUN_HEADER: str(run_id)}
     async with (
-        httpx.AsyncClient(transport=transport, base_url=INTERNAL_URL, cookies=cookies) as http,
+        httpx.AsyncClient(transport=transport, base_url=INTERNAL_URL, headers=headers) as http,
         checkpointer(app) as saver,
     ):
         graph = build_graph(
@@ -293,7 +314,7 @@ async def resume_run(app, token: str) -> None:
     run_id = await run_in_threadpool(awaiting_run, sessions, token)
     if run_id is None:
         return
-    result = await advance(app, token, run_id, Command(resume="the planner decided"))
+    result = await advance(app, run_id, Command(resume="the planner decided"))
     await run_in_threadpool(settle, sessions, run_id, result)
 
 
@@ -323,13 +344,14 @@ def resume_after_decision(app, token: str) -> None:
         409: {"description": "No owner is chosen for this workspace."},
         429: {"description": "The day's limit on new runs is reached and no example is stored."},
         502: {"description": "The run failed part way; it can be started again."},
-        503: {"description": "The service has no database configured."},
+        503: {"description": "No database is configured, or the agent got no credentials."},
     },
 )
 async def start_run(
     request: Request,
     response: Response,
     token: CallerToken,
+    agent: FromAgent,
     gate_key: GateKey = None,
 ) -> RunOut:
     """Have the agent turn this workspace's inspection findings into draft work orders
@@ -348,7 +370,7 @@ async def start_run(
         raise HTTPException(503, "No database is configured")
     gate = from_the_gate(app, gate_key)
     has_model = app.state.grouping_model is not None
-    start = (begin, sessions, token, app.state.daily_run_cap, has_model, gate)
+    start = (begin, sessions, token, app.state.daily_run_cap, has_model, gate, agent)
     try:
         begun = await run_in_threadpool(*start)
     except IntegrityError:
@@ -359,7 +381,10 @@ async def start_run(
         return begun.run
 
     try:
-        result = await advance(app, token, begun.run.id, {"example": begun.example})
+        result = await advance(app, begun.run.id, {"example": begun.example})
+    except NoAgentToken as e:
+        await run_in_threadpool(settle, sessions, begun.run.id, None)
+        raise HTTPException(503, NO_AGENT) from e
     except Exception as e:
         log.exception("The run failed")
         await run_in_threadpool(settle, sessions, begun.run.id, None)
