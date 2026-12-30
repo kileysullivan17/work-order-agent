@@ -47,7 +47,8 @@
   .try button:last-child { border-radius: 0 3px 3px 0; }
   .try button:hover { background: #2b4047; border-color: #b9c6c9; }
   .try button[aria-current] { background: #fff; border-color: #fff; color: var(--ink); cursor: default; }
-  .try .can a { color: #fff; }
+  .try .sign-in { border: 2px solid #b9c6c9; border-radius: 3px; padding: 10px 16px; color: #fff; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; }
+  .try .sign-in:hover { background: #2b4047; }
   .try .can { margin: 0; flex: 1 1 100%; color: #dde5e6; font-size: 0.95rem; }
   .top :focus-visible { outline-color: #fff; }
   .invented {
@@ -172,6 +173,7 @@
     .score { margin: 0; }
     .try form { width: 100%; }
     .try button { flex: 1; padding: 12px 8px; }
+    .try .sign-in { flex: 1 1 100%; }
     .log li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
     .log .did { grid-column: 1 / -1; }
     .findings li { grid-template-columns: 44px minmax(0, 1fr); }
@@ -200,7 +202,8 @@
         <button type="submit" name="role" value="{{ r }}"{% if r == role %} aria-current="true"{% endif %}>{{ r|capitalize }}</button>
         {% endfor %}
       </form>
-      <p class="can">{{ role_note }}{% if can_sign_in %} Project accounts can <a href="/sign-in">sign in with Microsoft</a>.{% endif %}</p>
+      {% if can_sign_in %}<a class="sign-in" href="/sign-in">Sign in with Microsoft</a>{% endif %}
+      <p class="can">{{ role_note }}{% if can_sign_in %} No account is needed; signing in is for the project's own accounts.{% endif %}</p>
     </div>
     {% endif %}
     {% endif %}
