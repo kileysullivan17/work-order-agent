@@ -111,6 +111,10 @@ jobs:
       DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
       REGION: us-west1
       SERVICE: work-order-agent
+      # Identifiers, not secrets: the service signs people in without a client secret.
+      ENTRA_TENANT_ID: 32020f4d-6aff-4df6-a7ed-9abc0b506c46
+      ENTRA_CLIENT_ID: 47b687c6-28e3-444a-a119-983b76b03ed8
+      ENTRA_REDIRECT_URI: https://work-order-agent-yurjfvpjdq-uw.a.run.app/auth/callback
     steps:
       - uses: actions/checkout@v5
 
@@ -140,7 +144,7 @@ jobs:
             --service-account="woa-runtime@$PROJECT.iam.gserviceaccount.com" \
             --no-invoker-iam-check --port=8080 --timeout=300 \
             --cpu=1 --memory=512Mi --concurrency=20 --min-instances=0 --max-instances=2 --cpu-boost \
-            --set-env-vars=DAILY_RUN_CAP=50,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com \
+            --set-env-vars=DAILY_RUN_CAP=50,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com,ENTRA_TENANT_ID=$ENTRA_TENANT_ID,ENTRA_CLIENT_ID=$ENTRA_CLIENT_ID,ENTRA_REDIRECT_URI=$ENTRA_REDIRECT_URI \
             --set-secrets=ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest,LANGFUSE_PUBLIC_KEY=LANGFUSE_PUBLIC_KEY:latest,LANGFUSE_SECRET_KEY=LANGFUSE_SECRET_KEY:latest,EVAL_GATE_KEY=EVAL_GATE_KEY:latest \
             --quiet
           candidate="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json |

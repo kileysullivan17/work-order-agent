@@ -47,15 +47,20 @@ WORDING: dict[Action, str] = {
 }
 
 
-def may(role: str, action: Action) -> bool:
+def may(role: str, action: Action, signed_in: bool = False) -> bool:
+    """A guest may try any role. A signed-in person has the one Entra gives them."""
+    if signed_in and action is Action.SWITCH_ROLE:
+        return False
     return role in ROLES_FOR[action]
 
 
-def allowed(role: str) -> list[Action]:
-    return [action for action in Action if may(role, action)]
+def allowed(role: str, signed_in: bool = False) -> list[Action]:
+    return [action for action in Action if may(role, action, signed_in)]
 
 
-def refusal(action: Action) -> str:
+def refusal(action: Action, signed_in: bool = False) -> str:
     """Who can do it instead, in one sentence."""
+    if signed_in and action is Action.SWITCH_ROLE:
+        return "Your role comes from Microsoft Entra and cannot be switched here."
     who = " or ".join(f"{'an' if r == ADMIN else 'a'} {r}" for r in ROLES_FOR[action])
     return f"Only {who} can {WORDING[action]}."

@@ -50,6 +50,14 @@ A guest tries the service as a viewer, a planner or an admin, and starts as a pl
 
 `src/work_order_agent/permissions.py` holds the table, and `tests/api/test_roles.py` sends a real request for every endpoint in every role. The activity log records what was done and what was refused.
 
+### Sign in with Microsoft
+
+People in the project's Microsoft Entra ID directory can sign in from the page. They share one team workspace, and act in the one role Entra gives them: nothing on the page or in the API changes it, and the activity log names them. Someone with no role is refused. A sign-in lasts eight hours. Guests need none of this.
+
+`src/work_order_agent/entra.py` does it with OpenID Connect: the authorization code flow with PKCE, then a check of the ID token's signature, issuer, audience, directory, expiry and nonce. The service holds no client secret. On Cloud Run it proves itself with the identity token Google gives its service account, which the app registration in Entra trusts. [Decision record 6](docs/adr/0006-sign-in-with-entra-and-no-client-secret.md) says why. The person's name and Entra object ID are stored; the email address is not.
+
+`ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_REDIRECT_URI` turn sign-in on. Leave them empty and everyone is a guest. The tests use a stand-in for Entra that signs real tokens with its own key, so they never call Microsoft.
+
 One limit for now: the agent acts with the planner's workspace cookie, so a planner may also create drafts, and it is the agent's client, not the server, that keeps the agent from approving. The [design](docs/superpowers/specs/2026-12-24-sign-in-and-roles-design.md) gives the agent credentials of its own.
 
 The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and are skipped when it is unset.

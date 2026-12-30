@@ -47,6 +47,7 @@
   .try button:last-child { border-radius: 0 3px 3px 0; }
   .try button:hover { background: #2b4047; border-color: #b9c6c9; }
   .try button[aria-current] { background: #fff; border-color: #fff; color: var(--ink); cursor: default; }
+  .try .can a { color: #fff; }
   .try .can { margin: 0; flex: 1 1 100%; color: #dde5e6; font-size: 0.95rem; }
   .top :focus-visible { outline-color: #fff; }
   .invented {
@@ -185,6 +186,13 @@
     <h1>Draft work orders</h1>
     {% if not no_database %}
     <p class="lede">{{ finding_count }} inspection findings on {{ turbine_count }} turbines. The agent drafts the work orders and code sets their order. Nothing is booked until {{ "you approve" if may.approve_draft else "a planner approves" }} it.</p>
+    {% if person %}
+    <div class="try">
+      <p class="ask">Signed in as {{ person }}, {{ role|capitalize }}</p>
+      <form method="post" action="/sign-out"><button type="submit">Sign out</button></form>
+      <p class="can">{{ role_note }} Your role comes from Microsoft Entra, and the team shares this workspace.</p>
+    </div>
+    {% else %}
     <div class="try">
       <p class="ask" id="try">Try it as</p>
       <form method="post" action="/role" aria-labelledby="try">
@@ -192,8 +200,9 @@
         <button type="submit" name="role" value="{{ r }}"{% if r == role %} aria-current="true"{% endif %}>{{ r|capitalize }}</button>
         {% endfor %}
       </form>
-      <p class="can">{{ role_note }}</p>
+      <p class="can">{{ role_note }}{% if can_sign_in %} Project accounts can <a href="/sign-in">sign in with Microsoft</a>.{% endif %}</p>
     </div>
+    {% endif %}
     {% endif %}
   </div>
 </header>
@@ -221,7 +230,7 @@
         <li>
           <span class="at">{{ line.at }}</span>
           <span>{{ line.role }}</span>
-          <span class="did">{{ line.what }}{% if line.detail %}: {{ line.detail }}{% endif %}{% if line.refused %} <span class="no">Refused</span>{% endif %}</span>
+          <span class="did">{% if line.person %}<strong>{{ line.person }}</strong> {% endif %}{{ line.what }}{% if line.detail %}: {{ line.detail }}{% endif %}{% if line.refused %} <span class="no">Refused</span>{% endif %}</span>
         </li>
         {% endfor %}
       </ul>

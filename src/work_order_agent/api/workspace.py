@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import delete, select
 
 from ..activity import record
@@ -15,7 +15,7 @@ from ..workspaces import (
     find_workspace,
     remove_idle_workspaces,
 )
-from .deps import NO_WORKSPACE, REFUSED_ROLE, CurrentWorkspace, DbSession, allowed_to
+from .deps import NO_WORKSPACE, REFUSED_ROLE, CallerToken, CurrentWorkspace, DbSession, allowed_to
 from .runs import in_progress, lock_workspace
 from .schemas import OwnerChoice, RoleChoice, WorkspaceOut
 
@@ -27,8 +27,9 @@ def describe(session, workspace) -> WorkspaceOut:
     return WorkspaceOut(
         owner_id=workspace.owner_id,
         owners=owners,
-        role=workspace.role,
-        allowed=allowed(workspace.role),
+        person=workspace.person,
+        role=workspace.acting_role,
+        allowed=allowed(workspace.acting_role, signed_in=workspace.person is not None),
     )
 
 
@@ -69,13 +70,13 @@ def set_workspace_cookie(response: Response, token: str) -> None:
 def start_workspace(
     response: Response,
     session: DbSession,
-    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
+    token: CallerToken,
 ) -> WorkspaceOut:
     """Give the caller a private workspace: their own copy of the inspection campaign,
-    found by a cookie. There is no sign-in. It starts in the planner's role.
+    found by a cookie. No sign-in is needed. It starts in the planner's role.
 
-    A caller who already has one keeps it. A workspace not used for seven days is
-    deleted with everything in it.
+    A caller who already has one keeps it, and a signed-in caller has the team's. A guest's
+    workspace not used for seven days is deleted with everything in it.
     """
     now = datetime.now(UTC)
     workspace = find_workspace(session, token, now)
@@ -83,14 +84,15 @@ def start_workspace(
         remove_idle_workspaces(session, now)
         workspace, token = create_workspace(session, now)
         response.status_code = 201
-    set_workspace_cookie(response, token)
+    if workspace.person is None:
+        set_workspace_cookie(response, token)
     return describe(session, workspace)
 
 
 @router.get("", summary="Read the workspace", responses=NO_WORKSPACE)
 def get_workspace(session: DbSession, workspace: CurrentWorkspace) -> WorkspaceOut:
     """Which owner's operating guidance applies in this workspace, the owners to choose
-    from, and the role being tried with what it may do.
+    from, who is signed in if anyone is, and the role with what it may do.
     """
     return describe(session, workspace)
 
@@ -130,14 +132,15 @@ def choose_owner(
 BUSY = {409: {"description": "A run of the agent is in progress in this workspace."}}
 
 
-@router.put("/role", summary="Try another role", responses=NO_WORKSPACE | BUSY)
+@router.put("/role", summary="Try another role", responses=NO_WORKSPACE | REFUSED_ROLE | BUSY)
 def choose_role(
     body: RoleChoice,
     session: DbSession,
     workspace: Annotated[Workspace, allowed_to(Action.SWITCH_ROLE)],
 ) -> WorkspaceOut:
     """Try this workspace as a viewer, a planner or an admin. A guest may always switch,
-    because the workspace is their own copy. The role cannot change while a run of the
+    because the workspace is their own copy; a signed-in person's role comes from
+    Microsoft Entra and cannot be switched. The role cannot change while a run of the
     agent is in progress, because the run acts in it.
     """
     hold_still(session, workspace, "switch the role")

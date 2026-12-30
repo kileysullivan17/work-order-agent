@@ -125,6 +125,7 @@ def app(engine, database_url):
     # Whatever keys are in .env, no test calls a real model or sends a real trace.
     app.state.grouping_model = None
     app.state.tracer = None
+    app.state.entra = None
     return app
 
 

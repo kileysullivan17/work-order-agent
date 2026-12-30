@@ -2,8 +2,8 @@
 
 Server-rendered, with no build step. The page holds no logic of its own about the
 maintenance data: every read and every decision goes through the maintenance API, over
-an in-process connection that carries the visitor's workspace cookie, so the page can do
-exactly what an API caller holding that cookie can do. Only the maintenance planner's own
+an in-process connection that carries the visitor's own token, so the page can do
+exactly what an API caller holding that token can do. Only the maintenance planner's own
 form posts reach the approve and reject endpoints.
 """
 
@@ -15,22 +15,21 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Cookie, Form, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from ..api.deps import CallerToken
 from ..api.workspace import set_workspace_cookie
 from ..permissions import Action
-from ..workspaces import COOKIE
-from .view import CREDIT, NOTICES, build, refused
+from ..workspaces import COOKIE, SIGN_IN_COOKIE
+from .view import CREDIT, build, notice_text, refused
 
 router = APIRouter(include_in_schema=False)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 # The page's calls never leave the process; this name only fills in the URL.
 INTERNAL_URL = "https://maintenance-api.internal"
-
-Token = Annotated[str | None, Cookie(alias=COOKIE)]
 
 
 @asynccontextmanager
@@ -51,7 +50,7 @@ def back(notice: str | None = None, draft_id: uuid.UUID | None = None) -> Redire
 
 
 @router.get("/", response_class=HTMLResponse)
-async def show_page(request: Request, token: Token = None, notice: str | None = None):
+async def show_page(request: Request, token: CallerToken, notice: str | None = None):
     """The draft work orders of this workspace, in the order the API lists them."""
     if request.app.state.sessions is None:
         return templates.TemplateResponse(
@@ -61,7 +60,7 @@ async def show_page(request: Request, token: Token = None, notice: str | None = 
         # Starting a workspace keeps the visitor's own if they have one, and renews the cookie.
         started = await api.post("/api/workspace")
         started.raise_for_status()
-        token = started.cookies.get(COOKIE)
+        token = started.cookies.get(COOKIE) or token
         workspace = started.json()
         guidance, findings, turbines, drafts, work_orders, run = await asyncio.gather(
             api.get("/api/operating-guidance"),
@@ -87,30 +86,35 @@ async def show_page(request: Request, token: Token = None, notice: str | None = 
         run=run.json() if run.status_code == 200 else None,
         log=log.json() if log else [],
     )
-    view["notice"] = NOTICES.get(notice or "")
+    person = workspace["person"]
+    view["notice"] = notice_text(notice, signed_in=person is not None)
+    view["can_sign_in"] = request.app.state.entra is not None
     response = templates.TemplateResponse(request, "page.html", view)
-    set_workspace_cookie(response, token)
+    if person is None:
+        set_workspace_cookie(response, token)
+        if SIGN_IN_COOKIE in request.cookies:  # it has run out
+            response.delete_cookie(SIGN_IN_COOKIE)
     response.headers["Cache-Control"] = "no-store"
     return response
 
 
 @router.post("/owner")
-async def switch_owner(request: Request, owner_id: Annotated[str, Form()], token: Token = None):
+async def switch_owner(request: Request, token: CallerToken, owner_id: Annotated[str, Form()]):
     async with maintenance_api(request, token) as api:
         answer = await api.put("/api/workspace/owner", json={"owner_id": owner_id})
     return back({403: refused(Action.SWITCH_OWNER), 409: "busy"}.get(answer.status_code))
 
 
 @router.post("/role")
-async def switch_role(request: Request, role: Annotated[str, Form()], token: Token = None):
+async def switch_role(request: Request, token: CallerToken, role: Annotated[str, Form()]):
     """Try the page as another role. What each may do is the API's to decide."""
     async with maintenance_api(request, token) as api:
         answer = await api.put("/api/workspace/role", json={"role": role})
-    return back("busy" if answer.status_code == 409 else None)
+    return back({403: refused(Action.SWITCH_ROLE), 409: "busy"}.get(answer.status_code))
 
 
 @router.post("/reset")
-async def reset(request: Request, token: Token = None):
+async def reset(request: Request, token: CallerToken):
     async with maintenance_api(request, token) as api:
         answer = await api.post("/api/workspace/reset")
     return back(
@@ -119,7 +123,7 @@ async def reset(request: Request, token: Token = None):
 
 
 @router.post("/run")
-async def start_run(request: Request, token: Token = None):
+async def start_run(request: Request, token: CallerToken):
     """Have the agent draft work orders. The request lasts as long as the run does."""
     async with maintenance_api(request, token) as api:
         answer = await api.post("/api/runs")
@@ -144,7 +148,7 @@ def as_typed(text: str | None) -> str:
 async def approve(
     request: Request,
     draft_id: uuid.UUID,
-    token: Token = None,
+    token: CallerToken,
     title: Annotated[str | None, Form()] = None,
     description: Annotated[str | None, Form()] = None,
     repair_by: Annotated[str | None, Form()] = None,
@@ -172,7 +176,7 @@ async def approve(
 
 
 @router.post("/drafts/{draft_id}/reject")
-async def reject(request: Request, draft_id: uuid.UUID, token: Token = None):
+async def reject(request: Request, draft_id: uuid.UUID, token: CallerToken):
     """The maintenance planner turns the draft work order down."""
     if not token:
         return NO_WORKSPACE

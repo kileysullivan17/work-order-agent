@@ -1,4 +1,7 @@
-"""The activity log: what was done in a workspace, in which role, and what was refused."""
+"""The activity log: what was done in a workspace, in which role, and what was refused.
+
+A signed-in person is named. A guest is not: the log is of their own private workspace.
+"""
 
 from typing import NoReturn
 
@@ -16,7 +19,8 @@ def record(
     session.add(
         Activity(
             workspace_id=workspace.id,
-            role=workspace.role,
+            role=workspace.acting_role,
+            person=workspace.person,
             action=action,
             outcome=DONE,
             detail=detail,
@@ -30,6 +34,12 @@ def refuse(sessions: sessionmaker, workspace: Workspace, action: Action) -> NoRe
     """
     with sessions() as session, session.begin():
         session.add(
-            Activity(workspace_id=workspace.id, role=workspace.role, action=action, outcome=REFUSED)
+            Activity(
+                workspace_id=workspace.id,
+                role=workspace.acting_role,
+                person=workspace.person,
+                action=action,
+                outcome=REFUSED,
+            )
         )
-    raise HTTPException(403, refusal(action))
+    raise HTTPException(403, refusal(action, signed_in=workspace.person is not None))
