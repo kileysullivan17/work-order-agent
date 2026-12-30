@@ -82,7 +82,7 @@ The page keeps no logic of its own about the maintenance data. Every read and ev
 
 To try it on your own machine over plain HTTP, set `COOKIE_SECURE=false`.
 
-![The page: draft work orders under one owner](docs/page.png)
+![The page as a guest planner: the role switch, the Microsoft sign-in button, and draft work orders under one owner](docs/page.png)
 
 ## The eval gate
 
