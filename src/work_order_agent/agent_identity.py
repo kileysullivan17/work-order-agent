@@ -125,11 +125,12 @@ class EntraAgent:
 
     async def _key(self, kid: str):
         if kid not in self._keys and time.monotonic() - self._keys_at > KEYS_AGAIN_AFTER:
-            self._keys_at = time.monotonic()
             async with self._http() as http:
                 answer = await http.get(f"{AUTHORITY}/{self.tenant_id}/discovery/v2.0/keys")
             answer.raise_for_status()
             self._keys = {k.key_id: k.key for k in jwt.PyJWKSet.from_dict(answer.json()).keys}
+            # Only now: calls made meanwhile must fetch the keys too, not be refused.
+            self._keys_at = time.monotonic()
         return self._keys[kid]
 
 
