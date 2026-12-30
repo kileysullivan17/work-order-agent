@@ -16,6 +16,7 @@ from work_order_agent.agent_identity import (
     EntraAgent,
     LocalAgent,
     NoAgentToken,
+    NotTheAgent,
     make_agent_identity,
 )
 from work_order_agent.api.deps import RUN_HEADER
@@ -228,3 +229,34 @@ def test_entra_is_used_only_when_the_agent_is_registered_there():
     assert isinstance(make_agent_identity(Settings(_env_file=None, **settings)), LocalAgent)
     settings["entra_agent_client_id"] = "a"
     assert isinstance(make_agent_identity(Settings(_env_file=None, **settings)), EntraAgent)
+
+
+def test_calls_made_together_do_not_refuse_each_other_while_the_keys_are_fetched():
+    # The eval gate found this: the first run on a new revision reads three lists at once,
+    # and all but the first were refused while Entra's keys were still on their way.
+    stand_in = StandIn()
+
+    async def slowly(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.05)
+        return stand_in(request)
+
+    async def first_calls():
+        agent = EntraAgent(TENANT, API, AGENT, transport=httpx.MockTransport(slowly))
+        token = await agent.token()
+        return await asyncio.gather(*(agent.granted(token) for _ in range(3)))
+
+    assert asyncio.run(first_calls()) == [frozenset(GRANTED)] * 3
+
+
+def test_a_token_with_an_unknown_key_does_not_make_the_service_ask_entra_every_time():
+    stand_in = StandIn()
+
+    async def many():
+        agent = EntraAgent(TENANT, API, AGENT, transport=httpx.MockTransport(stand_in))
+        forged = jwt.encode({}, OTHER_KEY, algorithm="RS256", headers={"kid": "unknown"})
+        for _ in range(5):
+            with pytest.raises(NotTheAgent):
+                await agent.granted(forged)
+
+    asyncio.run(many())
+    assert stand_in.key_calls == 1
