@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..permissions import Action
 
 Role = Literal["viewer", "planner", "admin"]
+ActingRole = Literal["viewer", "planner", "admin", "agent"]
 SeverityLevel = Annotated[int, Field(ge=1, le=5, description="1 (cosmetic) to 5 (stop).")]
 
 
@@ -122,7 +123,9 @@ class WorkspaceOut(BaseModel):
     owner_id: str | None = Field(description="The owner whose operating guidance applies.")
     owners: list[OwnerOut]
     person: str | None = Field(description="Who is signed in. Empty for a guest.")
-    role: Role = Field(description="The signed-in person's role, or the one a guest is trying.")
+    role: ActingRole = Field(
+        description="The signed-in person's role, or the one a guest is trying."
+    )
     allowed: list[Action] = Field(description="What that role may do, besides reading.")
 
 
@@ -136,7 +139,7 @@ class RoleChoice(BaseModel):
 
 class ActivityOut(Out):
     person: str | None = Field(description="Who did or tried it. Empty for a guest.")
-    role: Role = Field(description="The role in which it was done or tried.")
+    role: ActingRole = Field(description="The role in which it was done or tried.")
     action: Action
     outcome: Literal["done", "refused"]
     detail: str | None = Field(description="What it was done to, if anything.")

@@ -26,6 +26,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 UNDECIDED, APPROVED, REJECTED = "undecided", "approved", "rejected"
 VIEWER, PLANNER, ADMIN = "viewer", "planner", "admin"
+AGENT = "agent"  # who the agent acts as; no person has it
 DONE, REFUSED = "done", "refused"
 RUNNING, AWAITING_PLANNER, COMPLETE, FAILED = "running", "awaiting_planner", "complete", "failed"
 
@@ -106,6 +107,8 @@ class Workspace(Base):
     )
     # Who is acting in this request, set when a sign-in finds the workspace. Not a column.
     signed_in = None
+    # The run the agent is calling for, when it is the agent that calls. Not a column.
+    agent_run = None
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     token_hash: Mapped[str] = mapped_column(unique=True)
@@ -118,7 +121,11 @@ class Workspace(Base):
 
     @property
     def acting_role(self) -> str:
-        """The role this request acts in: the signed-in person's, or the one a guest tries."""
+        """The role this request acts in: the agent's, the signed-in person's, or the one a
+        guest tries.
+        """
+        if self.agent_run is not None:
+            return AGENT
         return self.signed_in.role if self.signed_in else self.role
 
     @property

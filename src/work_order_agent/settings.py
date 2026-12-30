@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     entra_client_id: str | None = None
     entra_redirect_uri: str | None = None
     entra_client_secret: str | None = None
+    # The agent's own app registration. Unset, the service issues the agent's tokens itself.
+    entra_agent_client_id: str | None = None
     port: int = 8080
 
 

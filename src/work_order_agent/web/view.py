@@ -32,6 +32,8 @@ NOTICES = {
     "limit": "Today's limit on new runs is reached, and no example run is stored for this "
     "owner yet. Try again tomorrow.",
     "failed": "The run failed part way. Nothing is lost: start it again below.",
+    "no-agent": "The agent could not get its credentials from Microsoft, so nothing was drafted. "
+    "Everything else still works. Try again in a few minutes.",
     "busy": "A run is in progress, so nothing can be switched or reset yet. Try again when "
     "it has stopped.",
     "reset": "The workspace is reset. Every draft work order, work order and run is removed.",

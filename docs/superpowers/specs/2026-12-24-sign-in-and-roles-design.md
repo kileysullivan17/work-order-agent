@@ -71,4 +71,4 @@ One pull request each, all passing the tests and the eval gate.
 3. The agent's credentials.
 4. README, decision records and the case study.
 
-Until step 3, the planner's role also carries "create draft work orders", because the agent still acts with the planner's cookie.
+Until step 3, the planner's role also carried "create draft work orders", because the agent still acted with the planner's cookie. Step 3 removed it.

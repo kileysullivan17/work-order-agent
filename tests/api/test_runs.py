@@ -15,7 +15,7 @@ from work_order_agent.app import create_app
 from work_order_agent.models import Approval, ExampleRun, Run, RunDay, WorkOrder, Workspace
 from work_order_agent.workspaces import COOKIE, hash_token
 
-from .conftest import BASE_URL, new_planner
+from .conftest import BASE_URL, create_draft, new_planner
 
 
 @pytest.fixture(autouse=True)
@@ -137,17 +137,8 @@ def test_approving_twice_makes_one_work_order_and_one_approval(planner, model, d
 
 
 def test_a_decision_with_no_run_is_still_saved(planner):
-    r = planner.post(
-        "/api/draft-work-orders",
-        json={
-            "turbine_id": "T02",
-            "finding_ids": ["F03"],
-            "title": "Repair F03",
-            "explanation": "One finding on T02.",
-            "priority_score": 80.0,
-        },
-    )
-    assert planner.post(f"/api/draft-work-orders/{r.json()['id']}/approve").status_code == 200
+    draft = create_draft(planner, turbine_id="T02", finding_ids=["F03"])
+    assert planner.post(f"/api/draft-work-orders/{draft['id']}/approve").status_code == 200
     assert planner.get("/api/runs/current").status_code == 404
 
 
@@ -287,16 +278,7 @@ def test_the_owner_cannot_be_switched_while_a_run_is_in_progress(app, planner):
 
 def test_a_run_works_round_a_finding_that_already_has_a_draft(planner, model):
     # Review finding: a group overlapping an existing draft failed the run on every start.
-    existing = planner.post(
-        "/api/draft-work-orders",
-        json={
-            "turbine_id": "T01",
-            "finding_ids": ["F01"],
-            "title": "Repair F01",
-            "explanation": "One finding on T01.",
-            "priority_score": 43.0,
-        },
-    ).json()
+    existing = create_draft(planner, finding_ids=["F01"])
     r = planner.post("/api/runs")
     assert r.status_code == 201, r.text
     assert r.json()["status"] == "awaiting_planner"

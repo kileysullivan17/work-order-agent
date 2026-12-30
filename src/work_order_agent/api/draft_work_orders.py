@@ -11,6 +11,7 @@ from ..models import (
     APPROVED,
     PLANNER,
     REJECTED,
+    RUNNING,
     UNDECIDED,
     Approval,
     DraftWorkOrder,
@@ -98,7 +99,7 @@ def list_drafts(session: DbSession, workspace: CurrentWorkspace) -> list[DraftWo
     summary="Propose a draft work order",
     responses=REFUSED_ROLE
     | {
-        409: {"description": "A finding is already in a draft, or no owner is chosen."},
+        409: {"description": "A finding is already in a draft, or the run has stopped."},
     },
 )
 def create_draft(
@@ -108,13 +109,13 @@ def create_draft(
 ) -> DraftWorkOrderOut:
     """Propose repairing one or more inspection findings on one turbine.
 
-    This is what the agent calls. Nothing is booked: the draft work order waits for the
-    maintenance planner. The priority score is taken as given, because it is calculated
-    in code before this call. Under one owner, an inspection finding can be in only one
-    draft work order.
+    For the agent alone, with its own token, while its run is running. Nothing is booked:
+    the draft work order waits for the maintenance planner. The priority score is taken as
+    given, because it is calculated in code before this call. Under one owner, an
+    inspection finding can be in only one draft work order.
     """
-    if workspace.owner_id is None:
-        raise HTTPException(409, "Choose an owner first: PUT /api/workspace/owner")
+    if workspace.agent_run.status != RUNNING:
+        raise HTTPException(409, "The run has stopped; it proposes nothing more")
     if len(set(body.finding_ids)) != len(body.finding_ids):
         raise HTTPException(422, "An inspection finding is listed twice")
     if session.get(Turbine, body.turbine_id) is None:
@@ -177,7 +178,7 @@ def approve_draft(
     """The maintenance planner's approval: turns the draft work order into a work order,
     with or without edits.
 
-    For the planner only, through the page; the agent's client has no such call.
+    For the planner only. The agent's token is refused here, whatever it was granted.
     Approving a draft that is already approved changes nothing and returns the same
     work order, so a double click cannot book a repair twice.
     """
@@ -234,7 +235,7 @@ def reject_draft(
 ) -> DraftWorkOrderOut:
     """The maintenance planner turns the draft work order down. No work order is created.
 
-    For the planner only, through the page; the agent's client has no such call.
+    For the planner only. The agent's token is refused here, whatever it was granted.
     Rejecting a draft that is already rejected changes nothing.
     """
     draft = own_draft(session, workspace, draft_work_order_id, lock=True)

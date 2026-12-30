@@ -70,6 +70,10 @@ _Avoid_: member, account holder
 The one workspace that every signed-in person shares. It is never deleted for being idle.
 _Avoid_: organization, tenant workspace
 
+**Agent's token**:
+The short-lived access token the agent sends with every call. It says the caller is the agent, and that it may read findings and propose drafts.
+_Avoid_: API key, agent password
+
 **Activity log**:
 What was done in a workspace, in which role, and what was refused.
 _Avoid_: audit trail

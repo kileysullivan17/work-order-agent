@@ -15,7 +15,15 @@ from ..workspaces import (
     find_workspace,
     remove_idle_workspaces,
 )
-from .deps import NO_WORKSPACE, REFUSED_ROLE, CallerToken, CurrentWorkspace, DbSession, allowed_to
+from .deps import (
+    NO_WORKSPACE,
+    REFUSED_ROLE,
+    CallerToken,
+    CurrentWorkspace,
+    DbSession,
+    FromAgent,
+    allowed_to,
+)
 from .runs import in_progress, lock_workspace
 from .schemas import OwnerChoice, RoleChoice, WorkspaceOut
 
@@ -64,6 +72,7 @@ def set_workspace_cookie(response: Response, token: str) -> None:
     responses={
         200: {"description": "The caller already has a workspace; it is kept."},
         201: {"description": "A new workspace, with its cookie set."},
+        403: {"description": "The agent does not start workspaces."},
         503: {"description": "The service has no database configured."},
     },
 )
@@ -71,6 +80,7 @@ def start_workspace(
     response: Response,
     session: DbSession,
     token: CallerToken,
+    agent: FromAgent,
 ) -> WorkspaceOut:
     """Give the caller a private workspace: their own copy of the inspection campaign,
     found by a cookie. No sign-in is needed. It starts in the planner's role.
@@ -78,6 +88,8 @@ def start_workspace(
     A caller who already has one keeps it, and a signed-in caller has the team's. A guest's
     workspace not used for seven days is deleted with everything in it.
     """
+    if agent is not None:
+        raise HTTPException(403, "The agent works in the workspace of its run")
     now = datetime.now(UTC)
     workspace = find_workspace(session, token, now)
     if workspace is None:

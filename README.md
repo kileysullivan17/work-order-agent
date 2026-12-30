@@ -33,22 +33,23 @@ uv run alembic upgrade head               # create the tables
 uv run python -m work_order_agent.seed    # load the turbines, owners and campaign
 ```
 
-There is no sign-in yet. `POST /api/workspace` gives each visitor a private copy of the sample data, found by a cookie and deleted after seven days unused. Only the maintenance planner's request approves a draft work order; the agent's `MaintenanceClient` has no call for it.
+No sign-in is needed. `POST /api/workspace` gives each visitor a private copy of the sample data, found by a cookie and deleted after seven days unused. Only the maintenance planner's request approves a draft work order; the API refuses the agent's token there.
 
 ### Roles
 
 A guest tries the service as a viewer, a planner or an admin, and starts as a planner. `PUT /api/workspace/role` switches. The API checks the role on every request and answers 403 when it may not act, whatever the page shows.
 
-| | Viewer | Planner | Admin |
-| --- | --- | --- | --- |
-| Read findings, guidance, drafts and work orders | Yes | Yes | Yes |
-| Start a run of the agent | No | Yes | No |
-| Switch the owner | No | Yes | Yes |
-| Approve, edit or reject a draft | No | Yes | No |
-| Read the activity log | No | No | Yes |
-| Reset the workspace | No | No | Yes |
+| | Viewer | Planner | Admin | Agent |
+| --- | --- | --- | --- | --- |
+| Read findings, guidance, drafts and work orders | Yes | Yes | Yes | Yes |
+| Start a run of the agent | No | Yes | No | No |
+| Switch the owner | No | Yes | Yes | No |
+| Create a draft | No | No | No | Yes |
+| Approve, edit or reject a draft | No | Yes | No | No |
+| Read the activity log | No | No | Yes | No |
+| Reset the workspace | No | No | Yes | No |
 
-`src/work_order_agent/permissions.py` holds the table, and `tests/api/test_roles.py` sends a real request for every endpoint in every role. The activity log records what was done and what was refused.
+`src/work_order_agent/permissions.py` holds the table, and `tests/api/test_roles.py` sends a real request for every endpoint in every role, the agent's included. The activity log records what was done and what was refused.
 
 ### Sign in with Microsoft
 
@@ -58,7 +59,11 @@ People in the project's Microsoft Entra ID directory can sign in from the page. 
 
 `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_REDIRECT_URI` turn sign-in on. Leave them empty and everyone is a guest. The tests use a stand-in for Entra that signs real tokens with its own key, so they never call Microsoft.
 
-One limit for now: the agent acts with the planner's workspace cookie, so a planner may also create drafts, and it is the agent's client, not the server, that keeps the agent from approving. The [design](docs/superpowers/specs/2026-12-24-sign-in-and-roles-design.md) gives the agent credentials of its own.
+### The agent's credentials
+
+The agent is an application of its own to the API, and never holds the planner's cookie. With every call it sends a short-lived access token and the ID of its run. The token says who is calling and what it was granted (`Findings.Read` and `Drafts.Propose`); the run says which workspace it may touch, and only while the run is open. An approval sent with the token gets a 403 and a line in the activity log.
+
+In the deployed service the token comes from Microsoft Entra ID through the OAuth 2.0 client credentials flow, again with no client secret. The API checks its signature, issuer, audience, directory, expiry, the application it was issued to, and its grants. `ENTRA_AGENT_CLIENT_ID` turns this on. Without it, the service issues the same kind of token with a key that never leaves the process, so the checks are the same on your own machine and in the tests. The code is in `src/work_order_agent/agent_identity.py`, and [decision record 7](docs/adr/0007-the-agent-has-its-own-credentials.md) says why.
 
 The API tests run against `TEST_DATABASE_URL`, which they empty and rebuild, and are skipped when it is unset.
 
