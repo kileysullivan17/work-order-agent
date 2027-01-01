@@ -5,12 +5,13 @@
 #   bash aws/deploy.sh GOOGLE_SERVICE_ACCOUNT_ID ALERT_EMAIL
 #
 # It prints the changes and asks before it makes them. To remove it all:
-#   aws cloudformation delete-stack --stack-name work-order-agent --region us-west-2
+#   aws cloudformation delete-stack --stack-name work-order-agent
 set -euo pipefail
 
 GOOGLE_ID="${1:?Usage: bash aws/deploy.sh GOOGLE_SERVICE_ACCOUNT_ID ALERT_EMAIL}"
 EMAIL="${2:?Usage: bash aws/deploy.sh GOOGLE_SERVICE_ACCOUNT_ID ALERT_EMAIL}"
-REGION="us-west-2"
+# CloudShell sets AWS_REGION to the region it was opened in.
+REGION="${AWS_REGION:-us-east-2}"
 STACK="work-order-agent"
 
 aws_account="$(aws sts get-caller-identity --query Account --output text)"

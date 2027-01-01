@@ -15,14 +15,14 @@ Everything on AWS is in [`aws/template.yaml`](../aws/template.yaml), a CloudForm
 
 You need an AWS account.
 
-1. In the Bedrock console, in Oregon (`us-west-2`), open a Claude model in the model catalog and submit the use case form. Each account does this once. Then send Claude Haiku a message in the playground, which also starts the model's subscription.
+1. In the Bedrock console, open a Claude model in the model catalog and submit the use case form. Each account does this once. Then send Claude Haiku a message in the playground, which also starts the model's subscription.
 2. Find the numeric ID of the service's Google service account, in Google Cloud Shell:
 
    ```
    gcloud iam service-accounts describe woa-runtime@YOUR_PROJECT_ID.iam.gserviceaccount.com --format='value(uniqueId)'
    ```
 
-3. In AWS CloudShell, set to Oregon:
+3. In AWS CloudShell. New AWS accounts are given one region, which for the United States is Ohio (`us-east-2`), and everything here is set to that. `bash aws/try-claude.sh` shows which Claude models the account may call:
 
    ```
    git clone https://github.com/kileysullivan17/work-order-agent && cd work-order-agent
@@ -55,4 +55,4 @@ Each is tried three times, so a cold start is not reported as an outage. A failu
 
 Bedrock is billed for each token. The budget emails at half of $5 in a month, and again if the month is forecast to pass it. It warns and does not stop anything; `DAILY_RUN_CAP` is what limits the runs.
 
-To remove it all: `aws cloudformation delete-stack --stack-name work-order-agent --region us-west-2`, then delete the `work-order-agent-deploy-...` bucket.
+To remove it all: `aws cloudformation delete-stack --stack-name work-order-agent`, then delete the `work-order-agent-deploy-...` bucket.

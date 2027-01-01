@@ -149,7 +149,7 @@ jobs:
             --service-account="woa-runtime@$PROJECT.iam.gserviceaccount.com" \
             --no-invoker-iam-check --port=8080 --timeout=300 \
             --cpu=1 --memory=512Mi --concurrency=20 --min-instances=0 --max-instances=2 --cpu-boost \
-            --set-env-vars=DAILY_RUN_CAP=50,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com,ENTRA_TENANT_ID=$ENTRA_TENANT_ID,ENTRA_CLIENT_ID=$ENTRA_CLIENT_ID,ENTRA_AGENT_CLIENT_ID=$ENTRA_AGENT_CLIENT_ID,ENTRA_REDIRECT_URI=$ENTRA_REDIRECT_URI,MODEL_PROVIDER=$MODEL_PROVIDER,BEDROCK_MODEL=$BEDROCK_MODEL,AWS_REGION=us-west-2,AWS_ROLE_ARN=$AWS_ROLE_ARN \
+            --set-env-vars=DAILY_RUN_CAP=50,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com,ENTRA_TENANT_ID=$ENTRA_TENANT_ID,ENTRA_CLIENT_ID=$ENTRA_CLIENT_ID,ENTRA_AGENT_CLIENT_ID=$ENTRA_AGENT_CLIENT_ID,ENTRA_REDIRECT_URI=$ENTRA_REDIRECT_URI,MODEL_PROVIDER=$MODEL_PROVIDER,BEDROCK_MODEL=$BEDROCK_MODEL,AWS_REGION=us-east-2,AWS_ROLE_ARN=$AWS_ROLE_ARN \
             --set-secrets=ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest,LANGFUSE_PUBLIC_KEY=LANGFUSE_PUBLIC_KEY:latest,LANGFUSE_SECRET_KEY=LANGFUSE_SECRET_KEY:latest,EVAL_GATE_KEY=EVAL_GATE_KEY:latest \
             --quiet
           candidate="$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format=json |
