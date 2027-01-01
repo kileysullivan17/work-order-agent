@@ -22,7 +22,7 @@ You need an AWS account.
    gcloud iam service-accounts describe woa-runtime@YOUR_PROJECT_ID.iam.gserviceaccount.com --format='value(uniqueId)'
    ```
 
-3. In AWS CloudShell. New AWS accounts are given one region, which for the United States is Ohio (`us-east-2`), and everything here is set to that. `bash aws/try-claude.sh` shows which Claude models the account may call:
+3. In AWS CloudShell, run the commands below. New AWS accounts are given one region, which for the United States is Ohio (`us-east-2`), and everything here is set to that. `bash aws/try-claude.sh` shows which Claude models the account may call.
 
    ```
    git clone https://github.com/kileysullivan17/work-order-agent && cd work-order-agent
@@ -30,12 +30,12 @@ You need an AWS account.
    ```
 
    It asks before it makes anything. Confirm the message AWS sends to your email, or no alert will arrive.
-4. In GitHub, under Settings, Secrets and variables, Actions, Variables, set `AWS_BEDROCK_ROLE_ARN` to the role the script printed, `BEDROCK_MODEL` to the model that answered in step 1, and `MODEL_PROVIDER` to `bedrock`. None of these is a secret.
+4. In GitHub, under Settings, Secrets and variables, Actions, Variables, set `AWS_BEDROCK_ROLE_ARN` to the role the script printed and `MODEL_PROVIDER` to `bedrock`. None of these is a secret.
 5. Run the CI workflow on `main`. The new revision takes visitors only if it passes the eval gate.
 
 To go back, set `MODEL_PROVIDER` to `anthropic` and run the workflow again.
 
-Model IDs: `us.anthropic.claude-haiku-5-5`, or `us.anthropic.claude-haiku-4-5-20251001-v1:0` if the account is refused the newer one.
+The model is `us.anthropic.claude-haiku-4-5-20251001-v1:0`, which a new AWS account may call. If yours may also call `us.anthropic.claude-haiku-5-5`, set the variable `BEDROCK_MODEL` to that.
 
 Do not add `accounts.google.com` as an IAM identity provider in the account. AWS has it built in, and an entry of your own takes its place and breaks step 3.
 
@@ -53,6 +53,6 @@ Each is tried three times, so a cold start is not reported as an outage. A failu
 
 ## Cost
 
-Bedrock is billed for each token. The budget emails at half of $5 in a month, and again if the month is forecast to pass it. It warns and does not stop anything; `DAILY_RUN_CAP` is what limits the runs.
+Bedrock is billed for each token. On AWS's free plan that comes out of the account's credits; when the plan ends, set `MODEL_PROVIDER` back to `anthropic`. The budget emails at half of $5 in a month, and again if the month is forecast to pass it. It warns and does not stop anything; `DAILY_RUN_CAP` is what limits the runs.
 
 To remove it all: `aws cloudformation delete-stack --stack-name work-order-agent`, then delete the `work-order-agent-deploy-...` bucket.

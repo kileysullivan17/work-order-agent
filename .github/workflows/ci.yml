@@ -118,7 +118,7 @@ jobs:
       ENTRA_REDIRECT_URI: https://work-order-agent-yurjfvpjdq-uw.a.run.app/auth/callback
       # Repository variables, none of them a secret. Unset, the model is called at Anthropic.
       MODEL_PROVIDER: ${{ vars.MODEL_PROVIDER || 'anthropic' }}
-      BEDROCK_MODEL: ${{ vars.BEDROCK_MODEL || 'us.anthropic.claude-haiku-5-5' }}
+      BEDROCK_MODEL: ${{ vars.BEDROCK_MODEL || 'us.anthropic.claude-haiku-4-5-20251001-v1:0' }}
       AWS_ROLE_ARN: ${{ vars.AWS_BEDROCK_ROLE_ARN }}
     steps:
       - uses: actions/checkout@v5
