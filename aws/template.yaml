@@ -1,0 +1,181 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Inspection-to-work-order agent on AWS: a role that lets the Cloud Run service call Claude
+  on Amazon Bedrock with no access key, a scheduled Lambda function that checks the live
+  service, an alarm that emails when a check fails, and a monthly budget that warns.
+
+Parameters:
+  GoogleServiceAccountId:
+    Type: String
+    Description: Numeric unique ID of the Cloud Run service's Google service account.
+    AllowedPattern: "[0-9]{15,30}"
+  AlertEmail:
+    Type: String
+    Description: Where failed checks and budget warnings are sent.
+    AllowedPattern: "[^@ ]+@[^@ ]+"
+  ServiceUrl:
+    Type: String
+    Default: https://work-order-agent-yurjfvpjdq-uw.a.run.app
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+
+Resources:
+  # AWS already knows Google as an identity provider. Do not add accounts.google.com as an
+  # IAM identity provider in this account: it takes the place of the built-in one.
+  BedrockRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Taken by the Cloud Run service to call Claude on Bedrock. Nothing else.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: accounts.google.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                # AWS reads aud from the token's azp and oaud from its aud.
+                accounts.google.com:aud: !Ref GoogleServiceAccountId
+                accounts.google.com:sub: !Ref GoogleServiceAccountId
+                accounts.google.com:oaud: work-order-agent-bedrock
+      Policies:
+        - PolicyName: call-claude-haiku
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                # The US profile sends a call to any of its regions, so both are needed:
+                # the profile here, and the model wherever the call lands.
+                Resource:
+                  - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-*
+                  - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-haiku-*
+
+  UptimeLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/work-order-agent-uptime
+      RetentionInDays: 30
+
+  UptimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: write-its-own-log
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt UptimeLogs.Arn
+
+  UptimeFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: UptimeLogs
+    Properties:
+      FunctionName: work-order-agent-uptime
+      Description: Checks the live inspection-to-work-order service every hour.
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: handler.handler
+      Code: uptime_check/
+      MemorySize: 128
+      Timeout: 240
+      Role: !GetAtt UptimeRole.Arn
+      Environment:
+        Variables:
+          SERVICE_URL: !Ref ServiceUrl
+
+  # The function tries each check three times itself, so AWS does not run it again.
+  UptimeNoRetry:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref UptimeFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+
+  UptimeSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Every hour.
+      ScheduleExpression: rate(1 hour)
+      Targets:
+        - Id: uptime
+          Arn: !GetAtt UptimeFunction.Arn
+
+  UptimeMayBeScheduled:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UptimeFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt UptimeSchedule.Arn
+
+  Alerts:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  UptimeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: work-order-agent-uptime
+      AlarmDescription: A check of the live service failed. The function's log says which.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref UptimeFunction
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: missing
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+
+  # It warns; it does not stop anything.
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+
+Outputs:
+  BedrockRoleArn:
+    Description: Set this as the GitHub repository variable AWS_BEDROCK_ROLE_ARN.
+    Value: !GetAtt BedrockRole.Arn
+  UptimeFunctionName:
+    Value: !Ref UptimeFunction

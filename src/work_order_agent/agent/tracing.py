@@ -49,7 +49,7 @@ class LangfuseTracer:
         generation = client.start_observation(
             name="group_and_explain",
             as_type="generation",
-            model=self._settings.grouping_model,
+            model=self._settings.model_in_use,
             input=[{"role": role, "content": content} for role, content in messages],
             output={"groups": groups, "errors": errors},
             usage_details={

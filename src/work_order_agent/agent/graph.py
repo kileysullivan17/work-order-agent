@@ -53,11 +53,16 @@ def build_graph(client, model, checkpointer, tracer=None):
 
 
 def make_model(settings: Settings):
-    """The grouping model with structured output, or None when no API key is set.
+    """The grouping model with structured output, or None when there is none to call.
 
     The model is a setting. Its answer has to fit `Grouping`, which has no field for a
-    score or an order, so there is nothing for the model to set them with.
+    score or an order, so there is nothing for the model to set them with. That holds
+    whichever provider is called, and so does the check of its answer in `validate`.
     """
+    if settings.model_provider == "bedrock":
+        from .bedrock import make_bedrock_chat
+
+        return make_bedrock_chat(settings).with_structured_output(Grouping, include_raw=True)
     if not settings.anthropic_api_key:
         return None
     from langchain_anthropic import ChatAnthropic

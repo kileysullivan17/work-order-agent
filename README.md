@@ -104,6 +104,7 @@ Draft work orders that stop a turbine are listed first, then the highest priorit
 
 Settings, all optional:
 
+- `MODEL_PROVIDER` (default `anthropic`): set to `bedrock` to call the grouping model on Amazon Bedrock, with no AWS access key. [docs/aws.md](docs/aws.md) says how it works and how to set it up.
 - `ANTHROPIC_API_KEY`: without it no model is called, and every finding the guidance did not force gets a draft of its own.
 - `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`: tracing is off unless both are set. A trace holds finding IDs, scores, groups and token usage, and nothing about the visitor.
 - `DAILY_RUN_CAP` (default 50): runs that may ask the model in one day, across all visitors. Past it, a run uses the groups of the stored example run and says so. The example is the last run that passed the eval gate; a visitor's run is never stored.
@@ -120,6 +121,8 @@ Every push to `main` that passes CI is deployed to Google Cloud Run in `us-west1
 5. The live service is checked: health, the page, and an approval with no workspace cookie is refused.
 
 `scripts/gcp-setup.sh` does the one-time setup: keyless sign-in from GitHub Actions limited to this repository's main branch, a deployer and a runtime service account, and five secrets in Secret Manager. Migrations are not applied by the deploy; apply them to the service database first.
+
+An AWS Lambda function is ready to check the live service every hour and email when a check fails; `bash aws/deploy.sh` sets it up. See [docs/aws.md](docs/aws.md).
 
 ## Data
 
