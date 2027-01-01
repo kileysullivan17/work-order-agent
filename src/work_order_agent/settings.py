@@ -25,8 +25,8 @@ class Settings(BaseSettings):
     # Where the grouping model is called: Anthropic's API, or Claude on Amazon Bedrock.
     model_provider: Literal["anthropic", "bedrock"] = "anthropic"
     # An inference profile ID. A new AWS account may be refused the newest models.
-    bedrock_model: str = "us.anthropic.claude-haiku-5-5"
-    aws_region: str = "us-west-2"
+    bedrock_model: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    aws_region: str = "us-east-2"
     # The role the service takes with its Google identity. Unset, AWS's own credentials
     # are looked for, as the AWS CLI does.
     aws_role_arn: str | None = None
