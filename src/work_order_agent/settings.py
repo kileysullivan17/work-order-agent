@@ -1,6 +1,7 @@
 """Settings read from the environment, or from a local .env file."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,6 +22,14 @@ class Settings(BaseSettings):
     # Without a key no model is called: forced drafts are still made, and every other
     # inspection finding gets a draft of its own, flagged ungrouped.
     anthropic_api_key: str | None = None
+    # Where the grouping model is called: Anthropic's API, or Claude on Amazon Bedrock.
+    model_provider: Literal["anthropic", "bedrock"] = "anthropic"
+    # An inference profile ID. A new AWS account may be refused the newest models.
+    bedrock_model: str = "us.anthropic.claude-haiku-5-5"
+    aws_region: str = "us-west-2"
+    # The role the service takes with its Google identity. Unset, AWS's own credentials
+    # are looked for, as the AWS CLI does.
+    aws_role_arn: str | None = None
     # Tracing is off unless both Langfuse keys are set.
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
@@ -39,6 +48,11 @@ class Settings(BaseSettings):
     # The agent's own app registration. Unset, the service issues the agent's tokens itself.
     entra_agent_client_id: str | None = None
     port: int = 8080
+
+    @property
+    def model_in_use(self) -> str:
+        """The grouping model's ID at the provider that is called."""
+        return self.bedrock_model if self.model_provider == "bedrock" else self.grouping_model
 
 
 @lru_cache

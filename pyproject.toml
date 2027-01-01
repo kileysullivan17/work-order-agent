@@ -6,10 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
+    "boto3>=1.45.11",
     "fastapi>=0.115",
     "httpx>=0.27",
     "jinja2>=3.1.6",
     "langchain-anthropic>=1.7.13",
+    "langchain-aws>=1.10.6",
     "langfuse>=5.2.0",
     "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=3.2.1",
@@ -26,6 +28,7 @@ dev = [
     "httpx>=0.27",
     "pandas>=2.2",
     "pytest>=8.3",
+    "pyyaml>=6.0.4",
     "ruff>=0.8",
 ]
 
@@ -38,7 +41,7 @@ packages = ["src/work_order_agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts", "eval"]
+pythonpath = ["scripts", "eval", "aws/uptime_check"]
 
 [tool.ruff]
 line-length = 100
